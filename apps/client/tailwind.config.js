@@ -8,6 +8,7 @@ export default {
         'canvas-soft': 'var(--canvas-soft)',
         surface: 'var(--surface)',
         'surface-strong': 'var(--surface-strong)',
+        'surface-muted': 'var(--surface-muted)',
         ink: 'var(--ink)',
         body: 'var(--body)',
         muted: 'var(--muted)',
@@ -16,13 +17,18 @@ export default {
         accent: 'var(--accent)',
         'accent-strong': 'var(--accent-strong)',
         'accent-fill': 'var(--accent-fill)',
+        'on-primary': 'var(--on-primary)',
         success: 'var(--success)',
         error: 'var(--error)',
         warning: 'var(--warning)'
       },
       fontFamily: {
-        sans: ['"Inter Variable"', 'Inter', 'system-ui', '-apple-system', 'sans-serif'],
-        serif: ['"Instrument Serif"', 'Georgia', 'serif']
+        sans: ['var(--font-sans)'],
+        serif: ['var(--font-serif)']
+      },
+      boxShadow: {
+        card: 'var(--shadow-card)',
+        lift: 'var(--shadow-hover)'
       }
     }
   },
