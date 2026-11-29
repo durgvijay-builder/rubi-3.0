@@ -5,6 +5,7 @@ export type RegionState = 'loading' | 'empty' | 'error' | 'full';
 interface DataRegionProps {
   state: RegionState;
   skeleton?: React.ReactNode;
+  emptyMedia?: React.ReactNode;
   emptyTitle: string;
   emptyDescription?: string;
   emptyAction?: React.ReactNode;
@@ -16,6 +17,7 @@ interface DataRegionProps {
 export function DataRegion({
   state,
   skeleton,
+  emptyMedia,
   emptyTitle,
   emptyDescription,
   emptyAction,
@@ -62,8 +64,9 @@ export function DataRegion({
   if (state === 'empty') {
     return (
       <div className="rubi-surface p-8 text-center flex flex-col items-center justify-center gap-3">
-        <p className="text-base font-medium text-ink">{emptyTitle}</p>
-        {emptyDescription && <p className="text-sm text-muted max-w-md">{emptyDescription}</p>}
+        {emptyMedia && <div className="mb-1">{emptyMedia}</div>}
+        <p className="text-token-base font-medium text-ink">{emptyTitle}</p>
+        {emptyDescription && <p className="text-token-sm text-muted max-w-md">{emptyDescription}</p>}
         {emptyAction && <div className="pt-1">{emptyAction}</div>}
       </div>
     );

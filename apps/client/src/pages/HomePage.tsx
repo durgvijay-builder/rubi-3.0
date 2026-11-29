@@ -488,6 +488,18 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
 
           <DataRegion
             state={regionState}
+            emptyMedia={
+              <div className="rounded-token-lg overflow-hidden bg-art-paper border border-hairline w-36 h-36 mx-auto">
+                <img
+                  src="/media/empty-tasks.webp"
+                  alt="Blank rounded checklist card on pale grey-green paper"
+                  width={144}
+                  height={144}
+                  loading="lazy"
+                  className="w-full h-full object-cover block"
+                />
+              </div>
+            }
             emptyTitle="No tasks yet"
             emptyDescription="Open Tasks to add a task or capture one by voice."
             emptyAction={

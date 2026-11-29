@@ -20,7 +20,9 @@ export default {
         'on-primary': 'var(--on-primary)',
         success: 'var(--success)',
         error: 'var(--error)',
-        warning: 'var(--warning)'
+        warning: 'var(--warning)',
+        'art-paper': 'var(--art-paper-ground)',
+        'art-stage': 'var(--art-stage-ground)'
       },
       fontFamily: {
         sans: ['var(--font-sans)'],

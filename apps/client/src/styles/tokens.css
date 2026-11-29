@@ -18,6 +18,8 @@ html[data-theme='light'] {
   --success: #15803d;
   --error: #c9372c;
   --warning: #b45309;
+  --art-paper-ground: #dce5e3;
+  --art-stage-ground: #0c1f24;
 
   /* Typography tokens */
   --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;

@@ -160,6 +160,18 @@ export function GuidedTour({ open, onNavigate, onFinish }: GuidedTourProps): Rea
         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
         className="fixed bottom-6 right-6 left-6 sm:left-auto sm:w-96 rubi-surface p-5 shadow-lift space-y-4 z-50 border-hairline-strong"
       >
+        {stepIndex === 0 && (
+          <div className="rounded-token-md overflow-hidden bg-art-stage border border-hairline h-36 w-full">
+            <img
+              src="/media/tour-welcome.webp"
+              alt="Matte acoustic capsule with soft mint-teal sound rings"
+              width={360}
+              height={144}
+              className="w-full h-full object-cover block"
+            />
+          </div>
+        )}
+
         <div className="flex items-center justify-between gap-2">
           <h2 id="tour-step-title" className="text-token-base font-medium text-ink">
             {step.title}

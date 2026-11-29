@@ -319,6 +319,18 @@ export function TasksPage(): React.JSX.Element {
       {/* Tasks List */}
       <DataRegion
         state={state}
+        emptyMedia={
+          <div className="rounded-token-lg overflow-hidden bg-art-paper border border-hairline w-36 h-36 mx-auto">
+            <img
+              src="/media/empty-tasks.webp"
+              alt="Blank rounded checklist card on pale grey-green paper"
+              width={144}
+              height={144}
+              loading="lazy"
+              className="w-full h-full object-cover block"
+            />
+          </div>
+        }
         emptyTitle="No tasks match this view"
         emptyDescription="Add a task manually or capture one by voice from Home."
         emptyAction={

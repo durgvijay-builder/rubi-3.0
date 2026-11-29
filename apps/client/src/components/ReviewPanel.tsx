@@ -98,7 +98,17 @@ export function ReviewPanel({
 
       {/* Proposed Change Cards (no card-inside-card: hairline list rows with motion entrance) */}
       {changes.length === 0 ? (
-        <div className="py-6 text-center space-y-2">
+        <div className="py-6 text-center flex flex-col items-center gap-3">
+          <div className="rounded-token-lg overflow-hidden bg-art-paper border border-hairline w-32 h-32">
+            <img
+              src="/media/nothing-to-review.webp"
+              alt="Two blank paper cards resting across a teal ribbon"
+              width={128}
+              height={128}
+              loading="lazy"
+              className="w-full h-full object-cover block"
+            />
+          </div>
           <p className="text-token-sm text-muted">Nothing left to review.</p>
           <button
             type="button"
