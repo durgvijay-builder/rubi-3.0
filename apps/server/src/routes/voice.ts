@@ -1,0 +1,157 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import {
+  cleanTranscript,
+  extractProposedChangesWithRules,
+  MISSING_KEY_MESSAGE,
+  ProposedChangeSchema,
+  validateBatchDependencies,
+  type UnderstandResponseDto
+} from '@rubi/shared';
+import { type TaskRepository } from '../db/repository.js';
+import { type ProviderStore } from '../db/providerStore.js';
+
+const UnderstandRequestSchema = z.object({
+  transcript: z.string().trim().min(1, 'Transcript is required'),
+  confidence: z.number().min(0).max(1).nullable().optional(),
+  language: z.enum(['english', 'hindi', 'hinglish']).optional()
+});
+
+const BatchApproveSchema = z.object({
+  changes: z.array(ProposedChangeSchema).min(1, 'At least one change is required'),
+  transcript: z.string().optional()
+});
+
+export function createVoiceRouter(
+  taskRepo: TaskRepository,
+  providerStore: ProviderStore
+): Router {
+  const router = Router();
+
+  router.post('/voice/understand', async (req, res) => {
+    const parsed = UnderstandRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Transcript is required.' });
+      return;
+    }
+
+    try {
+      const existingTasks = await taskRepo.listTasks({ filter: 'all' });
+      const activeLlm = await providerStore.getActiveRawConfig('llm');
+
+      if (activeLlm && activeLlm.catalog.requiresKey && !activeLlm.config.apiKey?.trim()) {
+        res.status(400).json({ code: 'MISSING_KEY', error: MISSING_KEY_MESSAGE });
+        return;
+      }
+
+      const cleanedTranscript = cleanTranscript(parsed.data.transcript, []);
+      if (!cleanedTranscript) {
+        res.status(422).json({ error: 'No speech detected. Try again.' });
+        return;
+      }
+
+      const { changes, commandAction } = extractProposedChangesWithRules(
+        cleanedTranscript,
+        existingTasks,
+        new Date()
+      );
+
+      const cycleCheck = validateBatchDependencies(existingTasks, changes);
+      const addedAndMoved = changes.filter((c) => c.action !== 'delete');
+      const totalMinutes = addedAndMoved.reduce((sum, c) => sum + (c.effortMinutes ?? 30), 0);
+
+      await taskRepo.addActivity({
+        type: 'voice_capture',
+        summary: `Captured ${changes.length} proposed change${changes.length === 1 ? '' : 's'}`,
+        transcript: cleanedTranscript
+      });
+
+      const payload: UnderstandResponseDto = {
+        rawTranscript: parsed.data.transcript,
+        cleanedTranscript,
+        changes,
+        commandAction,
+        summary: {
+          totalTasks: changes.length,
+          totalMinutes
+        },
+        cycleCheck,
+        engineUsed: activeLlm?.catalog.name ?? 'Rules'
+      };
+
+      res.json(payload);
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  router.post('/tasks/batch', async (req, res) => {
+    const parsed = BatchApproveSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid batch payload' });
+      return;
+    }
+
+    try {
+      const existingTasks = await taskRepo.listTasks({ filter: 'all' });
+      const cycleCheck = validateBatchDependencies(existingTasks, parsed.data.changes);
+      if (cycleCheck.hasCycle) {
+        res.status(400).json({
+          error: `Cannot approve: dependency cycle detected (${cycleCheck.cyclePath.join(' -> ')})`
+        });
+        return;
+      }
+
+      let appliedCount = 0;
+      for (const ch of parsed.data.changes) {
+        if (ch.action === 'add') {
+          await taskRepo.createTask({
+            title: ch.title,
+            description: ch.description ?? null,
+            status: ch.status ?? 'todo',
+            priority: ch.priority ?? 'medium',
+            effortMinutes: ch.effortMinutes ?? 30,
+            timeSlot: ch.timeSlot ?? null,
+            scheduledFor: ch.scheduledFor ?? null,
+            deadline: ch.deadline ?? null,
+            reminderOffsetMinutes: ch.reminderOffsetMinutes ?? null,
+            subtasks: ch.subtasks ?? [],
+            dependencyIds: ch.dependencyIds ?? []
+          });
+          appliedCount += 1;
+        } else if ((ch.action === 'reschedule' || ch.action === 'update') && ch.targetTaskId) {
+          await taskRepo.updateTask(ch.targetTaskId, {
+            title: ch.title,
+            description: ch.description,
+            status: ch.status,
+            priority: ch.priority,
+            effortMinutes: ch.effortMinutes,
+            timeSlot: ch.timeSlot,
+            scheduledFor: ch.scheduledFor,
+            deadline: ch.deadline,
+            reminderOffsetMinutes: ch.reminderOffsetMinutes,
+            subtasks: ch.subtasks,
+            dependencyIds: ch.dependencyIds
+          });
+          appliedCount += 1;
+        } else if (ch.action === 'delete' && ch.targetTaskId) {
+          await taskRepo.deleteTask(ch.targetTaskId);
+          appliedCount += 1;
+        }
+      }
+
+      await taskRepo.addActivity({
+        type: 'batch_approve',
+        summary: `Approved ${appliedCount} task change${appliedCount === 1 ? '' : 's'}`,
+        transcript: parsed.data.transcript ?? null
+      });
+
+      const summary = await taskRepo.getSummary();
+      res.json({ ok: true, appliedCount, summary });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  return router;
+}

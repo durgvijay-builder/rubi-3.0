@@ -3,11 +3,13 @@ import {
   type DashboardSummaryDto,
   type LanguagePreference,
   type ModelsOverviewDto,
+  type ProposedChange,
   type ProviderJob,
   type ProviderStateDto,
   type ReminderDto,
   type TaskDto,
   type TaskPriority,
+  type UnderstandResponseDto,
   type UpdateTaskInput
 } from '@rubi/shared';
 
@@ -112,4 +114,38 @@ export async function transcribeAudio(input: {
     body: JSON.stringify(input)
   });
 }
+
+export async function understandTranscript(input: {
+  transcript: string;
+  confidence?: number | null;
+  language?: LanguagePreference;
+}): Promise<UnderstandResponseDto> {
+  return requestJson<UnderstandResponseDto>('/api/voice/understand', {
+    method: 'POST',
+    body: JSON.stringify(input)
+  });
+}
+
+export async function approveBatch(input: {
+  changes: ProposedChange[];
+  transcript?: string;
+}): Promise<{ ok: boolean; appliedCount: number; summary: DashboardSummaryDto; undoId?: string }> {
+  return requestJson('/api/tasks/batch', {
+    method: 'POST',
+    body: JSON.stringify(input)
+  });
+}
+
+export async function fetchPendingReminders(): Promise<ReminderDto[]> {
+  const data = await requestJson<{ reminders: ReminderDto[] }>('/api/reminders?pending=true');
+  return data.reminders;
+}
+
+export async function markReminderFired(id: string): Promise<ReminderDto> {
+  const data = await requestJson<{ reminder: ReminderDto }>(`/api/reminders/${id}/fired`, {
+    method: 'PATCH'
+  });
+  return data.reminder;
+}
+
 

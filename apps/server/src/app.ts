@@ -8,6 +8,7 @@ import { InMemoryTaskRepository, type TaskRepository } from './db/repository.js'
 import { InMemoryProviderStore, type ProviderStore } from './db/providerStore.js';
 import { createTasksRouter } from './routes/tasks.js';
 import { createModelsRouter } from './routes/models.js';
+import { createVoiceRouter } from './routes/voice.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,6 +38,7 @@ export function createApp(deps?: AppDependencies): Express {
 
   app.use('/api', createTasksRouter(taskRepo));
   app.use('/api', createModelsRouter(providerStore, taskRepo));
+  app.use('/api', createVoiceRouter(taskRepo, providerStore));
 
   // Serve built client in single-port production / Docker mode
   const clientDistCandidates = [

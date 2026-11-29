@@ -5,14 +5,24 @@ import {
   formatDurationMinutes,
   MISSING_KEY_MESSAGE,
   SAMPLE_VOICE_SENTENCE,
+  type CycleCheckResult,
   type DashboardSummaryDto,
   type ModelsOverviewDto,
+  type ProposedChange,
   type TaskDto
 } from '@rubi/shared';
 import { type AppRoute } from '../hooks/useRoute';
-import { dismissReminder, fetchDashboardSummary, fetchModels, updateTask } from '../lib/api';
+import {
+  approveBatch,
+  dismissReminder,
+  fetchDashboardSummary,
+  fetchModels,
+  understandTranscript,
+  updateTask
+} from '../lib/api';
 import { useVoiceCapture } from '../hooks/useVoiceCapture';
 import { DataRegion, type RegionState } from '../components/DataRegion';
+import { ReviewPanel } from '../components/ReviewPanel';
 
 interface HomePageProps {
   onNavigate: (next: AppRoute) => void;
@@ -24,7 +34,17 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
   const [regionState, setRegionState] = useState<RegionState>('loading');
   const [errorMsg, setErrorMsg] = useState('');
 
-  const voice = useVoiceCapture();
+  // Review state (Hard Rule 5: nothing from voice saves without review)
+  const [reviewChanges, setReviewChanges] = useState<ProposedChange[] | null>(null);
+  const [reviewCleaned, setReviewCleaned] = useState('');
+  const [reviewEngine, setReviewEngine] = useState('Rules');
+  const [reviewCycleCheck, setReviewCycleCheck] = useState<CycleCheckResult>({
+    hasCycle: false,
+    cyclePath: []
+  });
+  const [approving, setApproving] = useState(false);
+  const [understandError, setUnderstandError] = useState<string | null>(null);
+  const [understandMissingKey, setUnderstandMissingKey] = useState(false);
 
   const loadData = useCallback(async () => {
     setRegionState('loading');
@@ -44,13 +64,100 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
     void loadData();
   }, [loadData]);
 
+  const runUnderstanding = useCallback(
+    async (text: string, confidence: number | null) => {
+      const trimmed = text.trim();
+      if (!trimmed) {
+        setUnderstandError('No speech detected. Try again.');
+        return;
+      }
+
+      setUnderstandError(null);
+      setUnderstandMissingKey(false);
+      voice.setPhase('understanding');
+
+      try {
+        const res = await understandTranscript({
+          transcript: trimmed,
+          confidence,
+          language: modelsOverview?.activeStt?.language ?? 'hinglish'
+        });
+
+        if (res.commandAction?.type === 'show_tasks') {
+          onNavigate('tasks');
+          return;
+        }
+
+        if (res.changes.length === 0) {
+          setUnderstandError('No task changes found. Edit the text and try again.');
+          return;
+        }
+
+        setReviewCleaned(res.cleanedTranscript);
+        setReviewEngine(res.engineUsed);
+        setReviewChanges(res.changes);
+        setReviewCycleCheck(res.cycleCheck);
+      } catch (err) {
+        const msg = (err as Error).message;
+        if (msg === MISSING_KEY_MESSAGE) {
+          setUnderstandMissingKey(true);
+        }
+        setUnderstandError(msg);
+      } finally {
+        voice.setPhase('ready');
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [modelsOverview, onNavigate]
+  );
+
+  const voice = useVoiceCapture((capturedText, conf) => {
+    // Never auto-process a shaky transcript (< 0.65 confidence): let user review/edit text first
+    if (conf !== null && conf < 0.65) {
+      setUnderstandError('Low confidence transcript. Edit the text below before reviewing.');
+      return;
+    }
+    void runUnderstanding(capturedText, conf);
+  });
+
   const handleMicToggle = (): void => {
+    setUnderstandError(null);
+    setUnderstandMissingKey(false);
     if (voice.phase === 'listening') {
       voice.stopListening();
       return;
     }
     const activeStt = modelsOverview?.activeStt ?? null;
     void voice.startListening(activeStt, activeStt?.language ?? 'hinglish');
+  };
+
+  const handleApproveChanges = async (toApprove: ProposedChange[]): Promise<void> => {
+    if (toApprove.length === 0) return;
+    setApproving(true);
+    try {
+      const res = await approveBatch({
+        changes: toApprove,
+        transcript: reviewCleaned || voice.transcript
+      });
+      setSummary(res.summary);
+      setRegionState(res.summary.todayTasks.length === 0 ? 'empty' : 'full');
+
+      const approvedIds = new Set(toApprove.map((c) => c.id));
+      setReviewChanges((prev) => {
+        if (!prev) return null;
+        const remaining = prev.filter((c) => !approvedIds.has(c.id));
+        return remaining.length === 0 ? null : remaining;
+      });
+
+      if (toApprove.length === (reviewChanges?.length ?? 0)) {
+        voice.setTranscript('');
+      }
+      toast.success(`Saved ${res.appliedCount} change${res.appliedCount === 1 ? '' : 's'}`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setApproving(false);
+    }
   };
 
   const handleToggleTask = async (task: TaskDto): Promise<void> => {
@@ -86,6 +193,9 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
 
   const activeSttName = modelsOverview?.activeStt?.catalog.name ?? 'Speech to text';
   const activeSttStatus = modelsOverview?.activeStt?.status ?? 'Needs key';
+  const activeError = voice.error || understandError;
+  const showOpenModelsForError =
+    voice.missingKeyError || understandMissingKey || activeError === MISSING_KEY_MESSAGE;
 
   return (
     <div className="space-y-8 flex-1 flex flex-col">
@@ -101,7 +211,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
         </div>
 
         {/* Voice Capture Surface */}
-        <div className="rubi-surface p-5 sm:p-6 space-y-4">
+        <div className="rubi-surface p-5 sm:p-6 space-y-4" data-tour="mic-control">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
             <div className="flex items-center gap-4 min-w-0">
               <div className="relative flex items-center justify-center shrink-0">
@@ -161,13 +271,17 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
           </div>
 
           {/* Editable Transcript / Type-Instead Area */}
-          <div className="space-y-2 pt-2 border-t border-hairline">
+          <div className="space-y-2.5 pt-2 border-t border-hairline">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="voice-transcript-input" className="text-token-xs text-muted">
                 Transcript
               </label>
               {voice.confidence !== null && (
-                <span className="text-token-xs text-muted tabular-nums">
+                <span
+                  className={`text-token-xs tabular-nums ${
+                    voice.confidence < 0.65 ? 'text-warning' : 'text-muted'
+                  }`}
+                >
                   Confidence {Math.round(voice.confidence * 100)}%
                 </span>
               )}
@@ -180,31 +294,51 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
               placeholder={SAMPLE_VOICE_SENTENCE}
               className="rubi-input w-full p-3 text-token-sm"
             />
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <button
                 type="button"
-                onClick={() => voice.setTranscript(SAMPLE_VOICE_SENTENCE)}
+                onClick={() => {
+                  voice.clearError();
+                  setUnderstandError(null);
+                  voice.setTranscript(SAMPLE_VOICE_SENTENCE);
+                }}
                 className="text-token-xs text-accent hover:text-accent-strong"
               >
                 Use sample sentence
+              </button>
+
+              <button
+                type="button"
+                disabled={
+                  !voice.transcript.trim() ||
+                  voice.phase === 'listening' ||
+                  voice.phase === 'transcribing' ||
+                  voice.phase === 'understanding'
+                }
+                onClick={() => void runUnderstanding(voice.transcript, voice.confidence)}
+                className="rubi-btn-primary h-control-sm px-4 text-token-sm"
+              >
+                {voice.phase === 'understanding' ? 'Understanding…' : 'Review your changes'}
               </button>
             </div>
           </div>
         </div>
 
         {/* Rule 3 Missing Key Alert or Calm Voice Error */}
-        {voice.error && (
+        {activeError && (
           <div
             role="alert"
             className="rubi-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-hairline-strong"
           >
-            <p className="text-token-sm font-medium text-error">{voice.error}</p>
+            <p className="text-token-sm font-medium text-error">{activeError}</p>
             <div className="flex items-center gap-2 self-start sm:self-auto">
-              {voice.missingKeyError || voice.error === MISSING_KEY_MESSAGE ? (
+              {showOpenModelsForError ? (
                 <button
                   type="button"
                   onClick={() => {
                     voice.clearError();
+                    setUnderstandError(null);
+                    setUnderstandMissingKey(false);
                     onNavigate('models');
                   }}
                   className="rubi-btn-primary h-control-sm px-4 text-token-sm"
@@ -214,7 +348,10 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
               ) : (
                 <button
                   type="button"
-                  onClick={() => voice.clearError()}
+                  onClick={() => {
+                    voice.clearError();
+                    setUnderstandError(null);
+                  }}
                   className="rubi-btn-secondary h-control-sm px-4 text-token-sm"
                 >
                   Try again
@@ -224,6 +361,32 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
           </div>
         )}
       </section>
+
+      {/* Review Screen (Mandatory Approval Gate — Rule 5) */}
+      {reviewChanges !== null && (
+        <ReviewPanel
+          cleanedTranscript={reviewCleaned}
+          engineUsed={reviewEngine}
+          changes={reviewChanges}
+          cycleCheck={reviewCycleCheck}
+          approving={approving}
+          onUpdateChange={(id, patch) =>
+            setReviewChanges((prev) =>
+              prev ? prev.map((c) => (c.id === id ? { ...c, ...patch } : c)) : null
+            )
+          }
+          onRejectChange={(id) =>
+            setReviewChanges((prev) => {
+              if (!prev) return null;
+              const next = prev.filter((c) => c.id !== id);
+              return next.length === 0 ? null : next;
+            })
+          }
+          onApproveSingle={(change) => void handleApproveChanges([change])}
+          onApproveAll={() => void handleApproveChanges(reviewChanges)}
+          onDiscardAll={() => setReviewChanges(null)}
+        />
+      )}
 
       {/* Summary Figures */}
       <section

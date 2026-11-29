@@ -1,0 +1,292 @@
+import React, { useState } from 'react';
+import { motion } from 'motion/react';
+import { AlertTriangle, Bell, Check, Clock, Pencil, X } from 'lucide-react';
+import {
+  formatDurationMinutes,
+  type CycleCheckResult,
+  type ProposedChange,
+  type TaskPriority
+} from '@rubi/shared';
+
+interface ReviewPanelProps {
+  cleanedTranscript: string;
+  engineUsed: string;
+  changes: ProposedChange[];
+  cycleCheck: CycleCheckResult;
+  approving: boolean;
+  onUpdateChange: (id: string, patch: Partial<ProposedChange>) => void;
+  onRejectChange: (id: string) => void;
+  onApproveSingle: (change: ProposedChange) => void;
+  onApproveAll: () => void;
+  onDiscardAll: () => void;
+}
+
+function badgeClass(badge: ProposedChange['badge']): string {
+  if (badge === 'New') return 'text-success border-success/30 bg-surface-muted';
+  if (badge === 'Moved') return 'text-warning border-warning/30 bg-surface-muted';
+  return 'text-error border-error/30 bg-surface-muted';
+}
+
+function formatIso(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
+export function ReviewPanel({
+  cleanedTranscript,
+  engineUsed,
+  changes,
+  cycleCheck,
+  approving,
+  onUpdateChange,
+  onRejectChange,
+  onApproveSingle,
+  onApproveAll,
+  onDiscardAll
+}: ReviewPanelProps): React.JSX.Element {
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const activeTimeChanges = changes.filter((c) => c.action !== 'delete');
+  const totalMinutes = activeTimeChanges.reduce((sum, c) => sum + (c.effortMinutes ?? 30), 0);
+
+  return (
+    <section
+      aria-label="Review your changes"
+      data-tour="review-panel"
+      className="rubi-surface p-5 sm:p-6 space-y-5 border-hairline-strong"
+    >
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-hairline pb-4">
+        <div className="space-y-1 min-w-0">
+          <h2 className="text-token-xl text-ink">Review your changes</h2>
+          <p className="text-token-xs text-muted truncate">
+            {engineUsed}: {cleanedTranscript}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-4 text-token-sm tabular-nums shrink-0">
+          <span className="text-muted">
+            Total tasks: <strong className="text-ink font-medium">{changes.length}</strong>
+          </span>
+          <span className="text-muted">
+            Total time:{' '}
+            <strong className="text-ink font-medium">{formatDurationMinutes(totalMinutes)}</strong>
+          </span>
+        </div>
+      </div>
+
+      {/* Dependency Cycle Blocker */}
+      {cycleCheck.hasCycle && (
+        <div
+          role="alert"
+          className="p-4 rounded-token-md bg-surface-muted border border-error text-token-sm text-error flex items-start gap-3"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden={true} />
+          <p>
+            Dependency cycle detected ({cycleCheck.cyclePath.join(' to ')}). Remove or edit the
+            conflicting dependency before approving.
+          </p>
+        </div>
+      )}
+
+      {/* Proposed Change Cards (no card-inside-card: hairline list rows with motion entrance) */}
+      {changes.length === 0 ? (
+        <div className="py-6 text-center space-y-2">
+          <p className="text-token-sm text-muted">Nothing left to review.</p>
+          <button
+            type="button"
+            onClick={onDiscardAll}
+            className="rubi-btn-secondary h-control-sm px-4 text-token-sm"
+          >
+            Close
+          </button>
+        </div>
+      ) : (
+        <div className="divide-y divide-hairline border-y border-hairline">
+          {changes.map((change, idx) => {
+            const isEditing = editingId === change.id;
+            return (
+              <motion.div
+                key={change.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{
+                  duration: 0.3,
+                  delay: Math.min(idx * 0.05, 0.2),
+                  ease: [0.22, 1, 0.36, 1]
+                }}
+                className="py-4 space-y-3"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-token-sm text-token-xs font-medium border ${badgeClass(
+                          change.badge
+                        )}`}
+                      >
+                        {change.badge}
+                      </span>
+                      <p className="text-token-base font-medium text-ink">{change.title}</p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-token-xs text-muted">
+                      <span className="capitalize">{change.priority}</span>
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Clock className="w-3.5 h-3.5" aria-hidden={true} />
+                        {formatDurationMinutes(change.effortMinutes ?? 30)}
+                      </span>
+                      {change.timeSlot && <span>{change.timeSlot}</span>}
+                      {change.deadline && <span>{formatIso(change.deadline)}</span>}
+                      {change.reminderOffsetMinutes != null && (
+                        <span className="inline-flex items-center gap-1 text-accent tabular-nums">
+                          <Bell className="w-3.5 h-3.5" aria-hidden={true} />
+                          {change.reminderOffsetMinutes}m before
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {change.action !== 'delete' && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(isEditing ? null : change.id)}
+                        className="rubi-btn-secondary h-control-sm px-3 text-token-xs inline-flex items-center gap-1"
+                      >
+                        <Pencil className="w-3.5 h-3.5" aria-hidden={true} />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={approving}
+                      onClick={() => onRejectChange(change.id)}
+                      className="rubi-btn-secondary h-control-sm px-3 text-token-xs inline-flex items-center gap-1"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden={true} />
+                      <span>Reject</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={approving || cycleCheck.hasCycle}
+                      onClick={() => onApproveSingle(change)}
+                      className="rubi-btn-primary h-control-sm px-3.5 text-token-xs inline-flex items-center gap-1"
+                    >
+                      <Check className="w-3.5 h-3.5" aria-hidden={true} />
+                      <span>Approve</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Inline Edit Form */}
+                {isEditing && (
+                  <div className="p-3.5 rounded-token-md bg-surface-muted border border-hairline grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-3 space-y-1">
+                      <label htmlFor={`edit-title-${change.id}`} className="text-token-xs text-muted block">
+                        Title
+                      </label>
+                      <input
+                        id={`edit-title-${change.id}`}
+                        type="text"
+                        value={change.title}
+                        onChange={(e) => onUpdateChange(change.id, { title: e.target.value })}
+                        className="rubi-input h-control-sm w-full px-3 text-token-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor={`edit-prio-${change.id}`} className="text-token-xs text-muted block">
+                        Priority
+                      </label>
+                      <select
+                        id={`edit-prio-${change.id}`}
+                        value={change.priority}
+                        onChange={(e) =>
+                          onUpdateChange(change.id, { priority: e.target.value as TaskPriority })
+                        }
+                        className="rubi-input h-control-sm w-full px-2.5 text-token-sm"
+                      >
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                        <option value="urgent">Urgent</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor={`edit-effort-${change.id}`} className="text-token-xs text-muted block">
+                        Effort (min)
+                      </label>
+                      <input
+                        id={`edit-effort-${change.id}`}
+                        type="number"
+                        min={5}
+                        max={1440}
+                        step={5}
+                        value={change.effortMinutes ?? 30}
+                        onChange={(e) =>
+                          onUpdateChange(change.id, {
+                            effortMinutes: Math.max(5, Number(e.target.value) || 30)
+                          })
+                        }
+                        className="rubi-input h-control-sm w-full px-2.5 text-token-sm tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor={`edit-rem-${change.id}`} className="text-token-xs text-muted block">
+                        Reminder (min before)
+                      </label>
+                      <input
+                        id={`edit-rem-${change.id}`}
+                        type="number"
+                        min={0}
+                        max={1440}
+                        value={change.reminderOffsetMinutes ?? ''}
+                        onChange={(e) =>
+                          onUpdateChange(change.id, {
+                            reminderOffsetMinutes:
+                              e.target.value === '' ? null : Math.max(0, Number(e.target.value))
+                          })
+                        }
+                        className="rubi-input h-control-sm w-full px-2.5 text-token-sm tabular-nums"
+                      />
+                    </div>
+                  </div>
+                )}
+              </motion.div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Footer Actions */}
+      {changes.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <button
+            type="button"
+            disabled={approving}
+            onClick={onDiscardAll}
+            className="rubi-btn-secondary h-control-md px-4 text-token-sm"
+          >
+            Reject
+          </button>
+
+          <button
+            type="button"
+            disabled={approving || cycleCheck.hasCycle}
+            onClick={onApproveAll}
+            className="rubi-btn-primary h-control-md px-5 text-token-sm"
+          >
+            {approving ? 'Saving…' : 'Approve all'}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

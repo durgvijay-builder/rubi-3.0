@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MISSING_KEY_MESSAGE } from '@rubi/shared';
+import { MISSING_KEY_MESSAGE, SAMPLE_VOICE_SENTENCE, type UnderstandResponseDto } from '@rubi/shared';
 import { createApp } from './app.js';
 import { InMemoryTaskRepository } from './db/repository.js';
 import { InMemoryProviderStore } from './db/providerStore.js';
@@ -105,6 +105,47 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       const rawText = await fetch(`${base}/api/models`).then((r) => r.text());
       expect(rawText).not.toContain('gsk_secret_1234567890_realkey');
       expect(rawText).toContain('gsk_••••lkey');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('understands Hinglish sample sentence without auto-saving, then commits on approval (M4)', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      const beforeCount = (await taskRepo.listTasks()).length;
+      const understandRes = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: SAMPLE_VOICE_SENTENCE })
+      });
+      expect(understandRes.status).toBe(200);
+      const understood = (await understandRes.json()) as UnderstandResponseDto;
+      expect(understood.changes.length).toBeGreaterThanOrEqual(3);
+      // Hard Rule 5: nothing saved yet before approval
+      expect((await taskRepo.listTasks()).length).toBe(beforeCount);
+
+      // Approve batch
+      const approveRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: understood.changes,
+          transcript: understood.cleanedTranscript
+        })
+      });
+      expect(approveRes.status).toBe(200);
+      const approved = (await approveRes.json()) as { ok: boolean; appliedCount: number };
+      expect(approved.ok).toBe(true);
+      expect(approved.appliedCount).toBe(understood.changes.length);
     } finally {
       server.close();
     }

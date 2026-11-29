@@ -8,9 +8,11 @@ import { HomePage } from './pages/HomePage';
 import { TasksPage } from './pages/TasksPage';
 import { ModelsPage } from './pages/ModelsPage';
 import { SettingsPage } from './pages/PlaceholderPages';
+import { useReminderPoller } from './hooks/useReminderPoller';
 
 function RoutedApp(): React.JSX.Element {
   const { route, navigate } = useRoute();
+  useReminderPoller();
 
   return (
     <AppShell route={route} onNavigate={navigate}>
