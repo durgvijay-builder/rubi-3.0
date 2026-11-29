@@ -6,34 +6,34 @@ import {
   MISSING_KEY_MESSAGE,
   SAMPLE_VOICE_SENTENCE,
   type DashboardSummaryDto,
+  type ModelsOverviewDto,
   type TaskDto
 } from '@rubi/shared';
 import { type AppRoute } from '../hooks/useRoute';
-import { dismissReminder, fetchDashboardSummary, updateTask } from '../lib/api';
+import { dismissReminder, fetchDashboardSummary, fetchModels, updateTask } from '../lib/api';
+import { useVoiceCapture } from '../hooks/useVoiceCapture';
 import { DataRegion, type RegionState } from '../components/DataRegion';
 
 interface HomePageProps {
   onNavigate: (next: AppRoute) => void;
 }
 
-type MicUiState = 'ready' | 'listening';
-
 export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
-  const [micState, setMicState] = useState<MicUiState>('ready');
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [showKeyAlert, setShowKeyAlert] = useState(false);
-
   const [summary, setSummary] = useState<DashboardSummaryDto | null>(null);
+  const [modelsOverview, setModelsOverview] = useState<ModelsOverviewDto | null>(null);
   const [regionState, setRegionState] = useState<RegionState>('loading');
   const [errorMsg, setErrorMsg] = useState('');
 
-  const loadSummary = useCallback(async () => {
+  const voice = useVoiceCapture();
+
+  const loadData = useCallback(async () => {
     setRegionState('loading');
     setErrorMsg('');
     try {
-      const data = await fetchDashboardSummary();
-      setSummary(data);
-      setRegionState(data.todayTasks.length === 0 ? 'empty' : 'full');
+      const [sumData, modData] = await Promise.all([fetchDashboardSummary(), fetchModels()]);
+      setSummary(sumData);
+      setModelsOverview(modData);
+      setRegionState(sumData.todayTasks.length === 0 ? 'empty' : 'full');
     } catch (err) {
       setErrorMsg((err as Error).message);
       setRegionState('error');
@@ -41,33 +41,22 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
   }, []);
 
   useEffect(() => {
-    void loadSummary();
-  }, [loadSummary]);
-
-  useEffect(() => {
-    if (micState !== 'listening') {
-      setElapsedSeconds(0);
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setElapsedSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [micState]);
+    void loadData();
+  }, [loadData]);
 
   const handleMicToggle = (): void => {
-    if (micState === 'ready') {
-      setShowKeyAlert(true);
-      setMicState('listening');
-    } else {
-      setMicState('ready');
+    if (voice.phase === 'listening') {
+      voice.stopListening();
+      return;
     }
+    const activeStt = modelsOverview?.activeStt ?? null;
+    void voice.startListening(activeStt, activeStt?.language ?? 'hinglish');
   };
 
   const handleToggleTask = async (task: TaskDto): Promise<void> => {
     try {
       await updateTask(task.id, { status: task.status === 'done' ? 'todo' : 'done' });
-      await loadSummary();
+      await loadData();
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -76,15 +65,27 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
   const handleDismissReminder = async (id: string): Promise<void> => {
     try {
       await dismissReminder(id);
-      await loadSummary();
+      await loadData();
     } catch (err) {
       toast.error((err as Error).message);
     }
   };
 
-  const formattedElapsed = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:${String(
-    elapsedSeconds % 60
+  const formattedElapsed = `${String(Math.floor(voice.elapsedSeconds / 60)).padStart(2, '0')}:${String(
+    voice.elapsedSeconds % 60
   ).padStart(2, '0')}`;
+
+  const phaseLabel =
+    voice.phase === 'listening'
+      ? 'Listening…'
+      : voice.phase === 'transcribing'
+        ? 'Transcribing…'
+        : voice.phase === 'understanding'
+          ? 'Understanding…'
+          : 'Ready';
+
+  const activeSttName = modelsOverview?.activeStt?.catalog.name ?? 'Speech to text';
+  const activeSttStatus = modelsOverview?.activeStt?.status ?? 'Needs key';
 
   return (
     <div className="space-y-8 flex-1 flex flex-col">
@@ -100,81 +101,126 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
         </div>
 
         {/* Voice Capture Surface */}
-        <div className="rubi-surface p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="flex items-center gap-4 min-w-0">
-            <div className="relative flex items-center justify-center shrink-0">
-              {micState === 'listening' && (
-                <span
-                  aria-hidden="true"
-                  className="mic-breathe-ring absolute inset-0 rounded-full border-2 border-accent"
-                />
-              )}
-              <button
-                type="button"
-                onClick={handleMicToggle}
-                aria-label={micState === 'listening' ? 'Stop' : 'Ready'}
-                className="rubi-btn-primary relative z-10 h-control-lg w-control-lg rounded-full inline-flex items-center justify-center"
-              >
-                {micState === 'listening' ? (
-                  <Square className="w-4 h-4 fill-current" aria-hidden={true} />
-                ) : (
-                  <Mic className="w-5 h-5" aria-hidden={true} />
+        <div className="rubi-surface p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="relative flex items-center justify-center shrink-0">
+                {voice.phase === 'listening' && (
+                  <span
+                    aria-hidden="true"
+                    className="mic-breathe-ring absolute inset-0 rounded-full border-2 border-accent"
+                  />
                 )}
-              </button>
+                <button
+                  type="button"
+                  onClick={handleMicToggle}
+                  disabled={voice.phase === 'transcribing' || voice.phase === 'understanding'}
+                  aria-label={voice.phase === 'listening' ? 'Stop' : 'Ready'}
+                  className="rubi-btn-primary relative z-10 h-control-lg w-control-lg rounded-full inline-flex items-center justify-center"
+                >
+                  {voice.phase === 'listening' ? (
+                    <Square className="w-4 h-4 fill-current" aria-hidden={true} />
+                  ) : (
+                    <Mic className="w-5 h-5" aria-hidden={true} />
+                  )}
+                </button>
+              </div>
+
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-3">
+                  <span className="text-token-sm font-medium text-ink">{phaseLabel}</span>
+                  {voice.phase === 'listening' && (
+                    <span className="text-token-xs text-accent tabular-nums">{formattedElapsed}</span>
+                  )}
+                </div>
+                <p className="text-token-xs text-muted truncate">
+                  {activeSttName} ({activeSttStatus})
+                </p>
+              </div>
             </div>
 
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex items-center gap-3">
-                <span className="text-token-sm font-medium text-ink">
-                  {micState === 'listening' ? 'Listening…' : 'Ready'}
-                </span>
-                {micState === 'listening' && (
-                  <span className="text-token-xs text-accent tabular-nums">{formattedElapsed}</span>
-                )}
-              </div>
-              <p className="text-token-xs text-muted truncate">{SAMPLE_VOICE_SENTENCE}</p>
+            <div className="flex items-center gap-2 shrink-0">
+              {voice.phase === 'listening' ? (
+                <button
+                  type="button"
+                  onClick={() => voice.stopListening()}
+                  className="rubi-btn-secondary h-control-md px-4 text-token-sm"
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('models')}
+                  className="rubi-btn-secondary h-control-md px-4 text-token-sm"
+                >
+                  Open Models
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {micState === 'listening' ? (
+          {/* Editable Transcript / Type-Instead Area */}
+          <div className="space-y-2 pt-2 border-t border-hairline">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="voice-transcript-input" className="text-token-xs text-muted">
+                Transcript
+              </label>
+              {voice.confidence !== null && (
+                <span className="text-token-xs text-muted tabular-nums">
+                  Confidence {Math.round(voice.confidence * 100)}%
+                </span>
+              )}
+            </div>
+            <textarea
+              id="voice-transcript-input"
+              rows={2}
+              value={voice.transcript}
+              onChange={(e) => voice.setTranscript(e.target.value)}
+              placeholder={SAMPLE_VOICE_SENTENCE}
+              className="rubi-input w-full p-3 text-token-sm"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setMicState('ready')}
-                className="rubi-btn-secondary h-control-md px-4 text-token-sm"
+                onClick={() => voice.setTranscript(SAMPLE_VOICE_SENTENCE)}
+                className="text-token-xs text-accent hover:text-accent-strong"
               >
-                Stop
+                Use sample sentence
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onNavigate('models')}
-                className="rubi-btn-secondary h-control-md px-4 text-token-sm"
-              >
-                Open Models
-              </button>
-            )}
+            </div>
           </div>
         </div>
 
-        {/* Rule 3 Missing Key Alert */}
-        {showKeyAlert && (
+        {/* Rule 3 Missing Key Alert or Calm Voice Error */}
+        {voice.error && (
           <div
             role="alert"
             className="rubi-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-hairline-strong"
           >
-            <p className="text-token-sm font-medium text-error">{MISSING_KEY_MESSAGE}</p>
-            <button
-              type="button"
-              onClick={() => {
-                setShowKeyAlert(false);
-                setMicState('ready');
-                onNavigate('models');
-              }}
-              className="rubi-btn-primary h-control-sm px-4 text-token-sm self-start sm:self-auto"
-            >
-              Open Models
-            </button>
+            <p className="text-token-sm font-medium text-error">{voice.error}</p>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              {voice.missingKeyError || voice.error === MISSING_KEY_MESSAGE ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    voice.clearError();
+                    onNavigate('models');
+                  }}
+                  className="rubi-btn-primary h-control-sm px-4 text-token-sm"
+                >
+                  Open Models
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => voice.clearError()}
+                  className="rubi-btn-secondary h-control-sm px-4 text-token-sm"
+                >
+                  Try again
+                </button>
+              )}
+            </div>
           </div>
         )}
       </section>
@@ -208,7 +254,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
         </div>
       </section>
 
-      {/* Main Content Split: Today's Tasks + Reminders & Recent Captures */}
+      {/* Main Content Split */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1">
         <section className="lg:col-span-7 space-y-3">
           <div className="flex items-center justify-between">
@@ -236,7 +282,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
               </button>
             }
             errorMessage={errorMsg}
-            onRetry={() => void loadSummary()}
+            onRetry={() => void loadData()}
           >
             <div className="rubi-surface divide-y divide-hairline overflow-hidden">
               {(summary?.todayTasks ?? []).map((task) => {
@@ -282,7 +328,6 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
         </section>
 
         <aside className="lg:col-span-5 space-y-6">
-          {/* Upcoming Reminders */}
           <section className="space-y-3">
             <h2 className="text-token-lg text-ink">Reminders</h2>
             {summary && summary.upcomingReminders.length > 0 ? (
@@ -318,7 +363,6 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
             )}
           </section>
 
-          {/* Recent Activity */}
           <section className="space-y-3">
             <h2 className="text-token-lg text-ink">Recent activity</h2>
             {summary && summary.recentCaptures.length > 0 ? (

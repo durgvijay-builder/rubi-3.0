@@ -6,7 +6,8 @@ import { useRoute } from './hooks/useRoute';
 import { AppShell } from './components/AppShell';
 import { HomePage } from './pages/HomePage';
 import { TasksPage } from './pages/TasksPage';
-import { ModelsPage, SettingsPage } from './pages/PlaceholderPages';
+import { ModelsPage } from './pages/ModelsPage';
+import { SettingsPage } from './pages/PlaceholderPages';
 
 function RoutedApp(): React.JSX.Element {
   const { route, navigate } = useRoute();

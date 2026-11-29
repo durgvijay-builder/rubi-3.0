@@ -1,6 +1,10 @@
 import {
   type CreateTaskInput,
   type DashboardSummaryDto,
+  type LanguagePreference,
+  type ModelsOverviewDto,
+  type ProviderJob,
+  type ProviderStateDto,
   type ReminderDto,
   type TaskDto,
   type TaskPriority,
@@ -68,3 +72,44 @@ export async function dismissReminder(id: string): Promise<ReminderDto> {
   });
   return data.reminder;
 }
+
+export async function fetchModels(): Promise<ModelsOverviewDto> {
+  return requestJson<ModelsOverviewDto>('/api/models');
+}
+
+export async function connectProvider(input: {
+  job: ProviderJob;
+  providerId: string;
+  apiKey?: string;
+  baseUrl?: string;
+  model?: string;
+  language: LanguagePreference;
+}): Promise<{ ok: boolean; message?: string; provider: ProviderStateDto; overview: ModelsOverviewDto }> {
+  return requestJson('/api/models/connect', {
+    method: 'POST',
+    body: JSON.stringify(input)
+  });
+}
+
+export async function useProvider(input: {
+  job: ProviderJob;
+  providerId: string;
+  language?: LanguagePreference;
+}): Promise<{ ok: boolean; provider: ProviderStateDto; overview: ModelsOverviewDto }> {
+  return requestJson('/api/models/use', {
+    method: 'POST',
+    body: JSON.stringify(input)
+  });
+}
+
+export async function transcribeAudio(input: {
+  audioBase64: string;
+  mimeType: string;
+  language?: LanguagePreference;
+}): Promise<{ transcript: string; confidence: number | null; providerId: string; language: LanguagePreference }> {
+  return requestJson('/api/voice/transcribe', {
+    method: 'POST',
+    body: JSON.stringify(input)
+  });
+}
+

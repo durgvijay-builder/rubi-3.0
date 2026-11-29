@@ -5,21 +5,25 @@ import express, { type Express } from 'express';
 import cors from 'cors';
 import { type HealthResponse } from '@rubi/shared';
 import { InMemoryTaskRepository, type TaskRepository } from './db/repository.js';
+import { InMemoryProviderStore, type ProviderStore } from './db/providerStore.js';
 import { createTasksRouter } from './routes/tasks.js';
+import { createModelsRouter } from './routes/models.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export interface AppDependencies {
   taskRepo?: TaskRepository;
+  providerStore?: ProviderStore;
 }
 
 export function createApp(deps?: AppDependencies): Express {
   const app = express();
   const taskRepo = deps?.taskRepo ?? new InMemoryTaskRepository();
+  const providerStore = deps?.providerStore ?? new InMemoryProviderStore();
 
   app.use(cors());
-  app.use(express.json({ limit: '15mb' }));
+  app.use(express.json({ limit: '20mb' }));
 
   app.get('/api/health', (_req, res) => {
     const payload: HealthResponse = {
@@ -32,6 +36,7 @@ export function createApp(deps?: AppDependencies): Express {
   });
 
   app.use('/api', createTasksRouter(taskRepo));
+  app.use('/api', createModelsRouter(providerStore, taskRepo));
 
   // Serve built client in single-port production / Docker mode
   const clientDistCandidates = [
