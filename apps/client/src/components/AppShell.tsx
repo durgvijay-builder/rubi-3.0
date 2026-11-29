@@ -108,6 +108,7 @@ export function AppShell({ route, onNavigate, children }: AppShellProps): React.
                 <button
                   key={item.id}
                   type="button"
+                  data-tour={`nav-${item.id}`}
                   onClick={() => handleNavClick(item.id)}
                   aria-current={active ? 'page' : undefined}
                   className={`w-full h-11 px-3 rounded-xl flex items-center gap-3 text-sm whitespace-nowrap transition-colors ${
@@ -174,6 +175,7 @@ export function AppShell({ route, onNavigate, children }: AppShellProps): React.
                 <button
                   key={item.id}
                   type="button"
+                  data-tour={`nav-${item.id}`}
                   onClick={() => handleNavClick(item.id)}
                   aria-current={active ? 'page' : undefined}
                   className={`w-full h-10 px-3 rounded-xl flex items-center gap-3 text-sm whitespace-nowrap transition-colors ${

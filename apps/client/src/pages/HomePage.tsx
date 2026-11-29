@@ -344,6 +344,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
 
               <button
                 type="button"
+                data-tour="review-anchor"
                 disabled={
                   !voice.transcript.trim() ||
                   voice.phase === 'listening' ||

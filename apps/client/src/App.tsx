@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { Toaster } from 'sonner';
 import { ThemeProvider } from './context/ThemeContext';
@@ -7,12 +7,56 @@ import { AppShell } from './components/AppShell';
 import { HomePage } from './pages/HomePage';
 import { TasksPage } from './pages/TasksPage';
 import { ModelsPage } from './pages/ModelsPage';
-import { SettingsPage } from './pages/PlaceholderPages';
+import { SettingsPage } from './pages/SettingsPage';
+import { GuidedTour } from './components/GuidedTour';
 import { useReminderPoller } from './hooks/useReminderPoller';
+import { fetchSettings, updateSettings } from './lib/api';
+
+const TOUR_STORAGE_KEY = 'rubi-tour-done';
 
 function RoutedApp(): React.JSX.Element {
   const { route, navigate } = useRoute();
+  const [tourOpen, setTourOpen] = useState(false);
+
   useReminderPoller();
+
+  // Offer guided tour once on first launch
+  useEffect(() => {
+    const localDone = (() => {
+      try {
+        return window.localStorage.getItem(TOUR_STORAGE_KEY) === '1';
+      } catch {
+        return false;
+      }
+    })();
+    if (localDone) return;
+
+    fetchSettings()
+      .then((s) => {
+        if (!s.tourCompleted) {
+          setTourOpen(true);
+        } else {
+          try {
+            window.localStorage.setItem(TOUR_STORAGE_KEY, '1');
+          } catch {
+            // ignore
+          }
+        }
+      })
+      .catch(() => {
+        // ignore
+      });
+  }, []);
+
+  const handleFinishTour = (): void => {
+    setTourOpen(false);
+    try {
+      window.localStorage.setItem(TOUR_STORAGE_KEY, '1');
+    } catch {
+      // ignore
+    }
+    void updateSettings({ tourCompleted: true }).catch(() => {});
+  };
 
   return (
     <AppShell route={route} onNavigate={navigate}>
@@ -28,9 +72,11 @@ function RoutedApp(): React.JSX.Element {
           {route === 'home' && <HomePage onNavigate={navigate} />}
           {route === 'tasks' && <TasksPage />}
           {route === 'models' && <ModelsPage />}
-          {route === 'settings' && <SettingsPage />}
+          {route === 'settings' && <SettingsPage onStartTour={() => setTourOpen(true)} />}
         </motion.div>
       </AnimatePresence>
+
+      <GuidedTour open={tourOpen} onNavigate={navigate} onFinish={handleFinishTour} />
     </AppShell>
   );
 }
