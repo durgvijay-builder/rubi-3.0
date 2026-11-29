@@ -1,0 +1,18 @@
+{
+  "name": "rubi-3.0",
+  "version": "3.0.0",
+  "private": true,
+  "description": "R.U.B.I. (Responsive User Backlog & Intelligence) - Voice-first smart to-do web app for Indian students and working professionals",
+  "packageManager": "pnpm@12.15.0",
+  "scripts": {
+    "build": "pnpm --filter @rubi/shared build && pnpm --filter @rubi/client build && pnpm --filter @rubi/server build",
+    "dev": "pnpm --filter @rubi/shared build && pnpm --parallel --filter @rubi/server --filter @rubi/client dev",
+    "start": "pnpm --filter @rubi/server start",
+    "typecheck": "pnpm --filter @rubi/shared build && pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

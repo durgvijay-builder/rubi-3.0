@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rubi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rubi_postgres_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-rubi_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - rubi_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-rubi} -d $${POSTGRES_DB:-rubi_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Kolkata}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://rubi:rubi_postgres_pass@db:5432/rubi_db?schema=public}
+      LOCAL_STT_URL: ${LOCAL_STT_URL:-http://host.docker.internal:8000/v1/audio/transcriptions}
+      LOCAL_LLM_URL: ${LOCAL_LLM_URL:-http://host.docker.internal:11434/v1/chat/completions}
+
+volumes:
+  rubi_pgdata:

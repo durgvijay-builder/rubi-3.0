@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & output
+dist/
+build/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Environment variables (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Docker volumes & local data
+postgres_data/
+.docker/
+data/
+*.db
+*.db-journal
+
+# Agent & Design context files
+.agent/
+.claude/
+.cursor/
+.agents/
+.codex/
+.gemini/
+skills/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+design/
