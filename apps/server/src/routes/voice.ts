@@ -5,11 +5,15 @@ import {
   extractProposedChangesWithRules,
   MISSING_KEY_MESSAGE,
   ProposedChangeSchema,
+  routeVoiceIntent,
   validateBatchDependencies,
+  type ProposedChange,
   type UnderstandResponseDto
 } from '@rubi/shared';
 import { type TaskRepository } from '../db/repository.js';
 import { type ProviderStore } from '../db/providerStore.js';
+import { type ExtrasStore } from '../db/extrasStore.js';
+import { understandWithLlmProvider } from '../services/llmService.js';
 
 const UnderstandRequestSchema = z.object({
   transcript: z.string().trim().min(1, 'Transcript is required'),
@@ -24,7 +28,8 @@ const BatchApproveSchema = z.object({
 
 export function createVoiceRouter(
   taskRepo: TaskRepository,
-  providerStore: ProviderStore
+  providerStore: ProviderStore,
+  extrasStore: ExtrasStore
 ): Router {
   const router = Router();
 
@@ -36,25 +41,50 @@ export function createVoiceRouter(
     }
 
     try {
-      const existingTasks = await taskRepo.listTasks({ filter: 'all' });
-      const activeLlm = await providerStore.getActiveRawConfig('llm');
+      const [existingTasks, dictionary, settings, activeLlm] = await Promise.all([
+        taskRepo.listTasks({ filter: 'all' }),
+        extrasStore.listDictionary(),
+        extrasStore.getSettings(),
+        providerStore.getActiveRawConfig('llm')
+      ]);
 
-      if (activeLlm && activeLlm.catalog.requiresKey && !activeLlm.config.apiKey?.trim()) {
-        res.status(400).json({ code: 'MISSING_KEY', error: MISSING_KEY_MESSAGE });
-        return;
-      }
-
-      const cleanedTranscript = cleanTranscript(parsed.data.transcript, []);
+      const cleanedTranscript = cleanTranscript(parsed.data.transcript, dictionary);
       if (!cleanedTranscript) {
         res.status(422).json({ error: 'No speech detected. Try again.' });
         return;
       }
 
-      const { changes, commandAction } = extractProposedChangesWithRules(
-        cleanedTranscript,
-        existingTasks,
-        new Date()
-      );
+      // Simple commands handled directly by rules with no model call
+      const simpleIntent = routeVoiceIntent(cleanedTranscript);
+      const isSimpleSingleCommand =
+        !cleanedTranscript.includes('.') &&
+        (simpleIntent === 'command_show' || simpleIntent === 'command_done');
+
+      let changes: ProposedChange[] = [];
+      let commandAction: UnderstandResponseDto['commandAction'];
+      let engineUsed = 'Rules';
+
+      if (isSimpleSingleCommand || !activeLlm || activeLlm.catalog.id === 'rules') {
+        const result = extractProposedChangesWithRules(cleanedTranscript, existingTasks, new Date());
+        changes = result.changes;
+        commandAction = result.commandAction;
+        engineUsed = 'Rules';
+      } else {
+        if (activeLlm.catalog.requiresKey && !activeLlm.config.apiKey?.trim()) {
+          res.status(400).json({ code: 'MISSING_KEY', error: MISSING_KEY_MESSAGE });
+          return;
+        }
+        changes = await understandWithLlmProvider({
+          providerId: activeLlm.catalog.id,
+          apiKey: activeLlm.config.apiKey,
+          baseUrl: activeLlm.config.baseUrl,
+          model: activeLlm.config.model || activeLlm.catalog.defaultModel,
+          cleanedTranscript,
+          existingTasks,
+          timezone: settings.timezone || 'Asia/Kolkata'
+        });
+        engineUsed = activeLlm.catalog.name;
+      }
 
       const cycleCheck = validateBatchDependencies(existingTasks, changes);
       const addedAndMoved = changes.filter((c) => c.action !== 'delete');
@@ -62,7 +92,7 @@ export function createVoiceRouter(
 
       await taskRepo.addActivity({
         type: 'voice_capture',
-        summary: `Captured ${changes.length} proposed change${changes.length === 1 ? '' : 's'}`,
+        summary: `Captured ${changes.length} proposed change${changes.length === 1 ? '' : 's'} (${engineUsed})`,
         transcript: cleanedTranscript
       });
 
@@ -76,12 +106,17 @@ export function createVoiceRouter(
           totalMinutes
         },
         cycleCheck,
-        engineUsed: activeLlm?.catalog.name ?? 'Rules'
+        engineUsed
       };
 
       res.json(payload);
     } catch (err) {
-      res.status(500).json({ error: (err as Error).message });
+      const typed = err as Error & { code?: string };
+      if (typed.code === 'MISSING_KEY') {
+        res.status(400).json({ code: 'MISSING_KEY', error: MISSING_KEY_MESSAGE });
+        return;
+      }
+      res.status(502).json({ error: typed.message });
     }
   });
 
@@ -101,6 +136,9 @@ export function createVoiceRouter(
         });
         return;
       }
+
+      const snapshotSummary = `${parsed.data.changes.length} task change${parsed.data.changes.length === 1 ? '' : 's'}`;
+      const undo = await extrasStore.createUndoSnapshot(snapshotSummary, existingTasks);
 
       let appliedCount = 0;
       for (const ch of parsed.data.changes) {
@@ -147,7 +185,7 @@ export function createVoiceRouter(
       });
 
       const summary = await taskRepo.getSummary();
-      res.json({ ok: true, appliedCount, summary });
+      res.json({ ok: true, appliedCount, undoId: undo.id, summary });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }

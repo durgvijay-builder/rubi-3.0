@@ -6,9 +6,11 @@ import cors from 'cors';
 import { type HealthResponse } from '@rubi/shared';
 import { InMemoryTaskRepository, type TaskRepository } from './db/repository.js';
 import { InMemoryProviderStore, type ProviderStore } from './db/providerStore.js';
+import { InMemoryExtrasStore, type ExtrasStore } from './db/extrasStore.js';
 import { createTasksRouter } from './routes/tasks.js';
 import { createModelsRouter } from './routes/models.js';
 import { createVoiceRouter } from './routes/voice.js';
+import { createExtrasRouter } from './routes/extras.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -16,12 +18,14 @@ const __dirname = path.dirname(__filename);
 export interface AppDependencies {
   taskRepo?: TaskRepository;
   providerStore?: ProviderStore;
+  extrasStore?: ExtrasStore;
 }
 
 export function createApp(deps?: AppDependencies): Express {
   const app = express();
   const taskRepo = deps?.taskRepo ?? new InMemoryTaskRepository();
   const providerStore = deps?.providerStore ?? new InMemoryProviderStore();
+  const extrasStore = deps?.extrasStore ?? new InMemoryExtrasStore();
 
   app.use(cors());
   app.use(express.json({ limit: '20mb' }));
@@ -38,7 +42,8 @@ export function createApp(deps?: AppDependencies): Express {
 
   app.use('/api', createTasksRouter(taskRepo));
   app.use('/api', createModelsRouter(providerStore, taskRepo));
-  app.use('/api', createVoiceRouter(taskRepo, providerStore));
+  app.use('/api', createVoiceRouter(taskRepo, providerStore, extrasStore));
+  app.use('/api', createExtrasRouter(extrasStore, taskRepo));
 
   // Serve built client in single-port production / Docker mode
   const clientDistCandidates = [

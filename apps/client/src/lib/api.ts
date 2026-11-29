@@ -1,6 +1,8 @@
 import {
+  type ActivityLogDto,
   type CreateTaskInput,
   type DashboardSummaryDto,
+  type DictionaryEntryDto,
   type LanguagePreference,
   type ModelsOverviewDto,
   type ProposedChange,
@@ -10,7 +12,9 @@ import {
   type TaskDto,
   type TaskPriority,
   type UnderstandResponseDto,
-  type UpdateTaskInput
+  type UpdateSettingsInput,
+  type UpdateTaskInput,
+  type UserSettingsDto
 } from '@rubi/shared';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -147,5 +151,50 @@ export async function markReminderFired(id: string): Promise<ReminderDto> {
   });
   return data.reminder;
 }
+
+export async function undoBatch(undoId: string): Promise<{ ok: boolean; summary: DashboardSummaryDto }> {
+  return requestJson(`/api/tasks/undo/${undoId}`, { method: 'POST' });
+}
+
+export async function fetchDictionary(): Promise<DictionaryEntryDto[]> {
+  const data = await requestJson<{ entries: DictionaryEntryDto[] }>('/api/dictionary');
+  return data.entries;
+}
+
+export async function addDictionaryEntry(
+  spoken: string,
+  replacement: string
+): Promise<DictionaryEntryDto> {
+  const data = await requestJson<{ entry: DictionaryEntryDto }>('/api/dictionary', {
+    method: 'POST',
+    body: JSON.stringify({ spoken, replacement })
+  });
+  return data.entry;
+}
+
+export async function deleteDictionaryEntry(id: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/dictionary/${id}`, {
+    method: 'DELETE'
+  });
+}
+
+export async function fetchActivityLog(limit = 25): Promise<ActivityLogDto[]> {
+  const data = await requestJson<{ activities: ActivityLogDto[] }>(`/api/activity?limit=${limit}`);
+  return data.activities;
+}
+
+export async function fetchSettings(): Promise<UserSettingsDto> {
+  const data = await requestJson<{ settings: UserSettingsDto }>('/api/settings');
+  return data.settings;
+}
+
+export async function updateSettings(input: UpdateSettingsInput): Promise<UserSettingsDto> {
+  const data = await requestJson<{ settings: UserSettingsDto }>('/api/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(input)
+  });
+  return data.settings;
+}
+
 
 

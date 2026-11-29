@@ -30,6 +30,7 @@ export interface TaskRepository {
   markReminderFired(id: string): Promise<ReminderDto | null>;
   addActivity(entry: { type: string; summary: string; transcript?: string | null; payloadJson?: string | null }): Promise<ActivityLogDto>;
   listActivities(limit?: number): Promise<ActivityLogDto[]>;
+  restoreTasksSnapshot(tasks: TaskDto[]): Promise<void>;
   seedDefaultsIfEmpty(): Promise<void>;
 }
 
@@ -423,6 +424,13 @@ export class InMemoryTaskRepository implements TaskRepository {
 
   async listActivities(limit = 25): Promise<ActivityLogDto[]> {
     return this.activities.slice(0, limit);
+  }
+
+  async restoreTasksSnapshot(tasks: TaskDto[]): Promise<void> {
+    this.tasks.clear();
+    for (const t of tasks) {
+      this.tasks.set(t.id, structuredClone(t));
+    }
   }
 }
 
@@ -836,6 +844,58 @@ export class PrismaTaskRepository implements TaskRepository {
       transcript: row.transcript,
       createdAt: row.createdAt.toISOString()
     }));
+  }
+
+  async restoreTasksSnapshot(tasks: TaskDto[]): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.taskDependency.deleteMany();
+      await tx.reminder.deleteMany();
+      await tx.subtask.deleteMany();
+      await tx.task.deleteMany();
+
+      for (const t of tasks) {
+        await tx.task.create({
+          data: {
+            id: t.id,
+            title: t.title,
+            description: t.description,
+            status: t.status,
+            priority: t.priority,
+            effortMinutes: t.effortMinutes,
+            timeSlot: t.timeSlot,
+            scheduledFor: t.scheduledFor ? new Date(t.scheduledFor) : null,
+            deadline: t.deadline ? new Date(t.deadline) : null,
+            reminderOffsetMinutes: t.reminderOffsetMinutes,
+            createdAt: new Date(t.createdAt),
+            subtasks: {
+              create: t.subtasks.map((s) => ({
+                id: s.id,
+                title: s.title,
+                done: s.done,
+                position: s.position
+              }))
+            },
+            reminders: {
+              create: t.reminders.map((r) => ({
+                id: r.id,
+                remindAt: new Date(r.remindAt),
+                message: r.message,
+                fired: r.fired,
+                dismissed: r.dismissed
+              }))
+            }
+          }
+        });
+      }
+
+      for (const t of tasks) {
+        for (const depId of t.dependencyIds) {
+          await tx.taskDependency.create({
+            data: { taskId: t.id, dependsOnId: depId }
+          });
+        }
+      }
+    });
   }
 }
 

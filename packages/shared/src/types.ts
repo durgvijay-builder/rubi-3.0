@@ -79,6 +79,31 @@ export interface ActivityLogDto {
   createdAt: string;
 }
 
+export interface DictionaryEntryDto {
+  id: string;
+  spoken: string;
+  replacement: string;
+  createdAt: string;
+}
+
+export interface UserSettingsDto {
+  theme: 'light' | 'dark' | 'system';
+  language: 'english' | 'hindi' | 'hinglish';
+  timezone: string;
+  defaultReminderOffsetMinutes: number;
+  tourCompleted: boolean;
+}
+
+export const UpdateSettingsInputSchema = z.object({
+  theme: z.enum(['light', 'dark', 'system']).optional(),
+  language: z.enum(['english', 'hindi', 'hinglish']).optional(),
+  timezone: z.string().trim().min(1).max(80).optional(),
+  defaultReminderOffsetMinutes: z.number().int().min(0).max(1440).optional(),
+  tourCompleted: z.boolean().optional()
+});
+
+export type UpdateSettingsInput = z.infer<typeof UpdateSettingsInputSchema>;
+
 export interface DashboardSummaryDto {
   todayTasks: TaskDto[];
   totalTasks: number;

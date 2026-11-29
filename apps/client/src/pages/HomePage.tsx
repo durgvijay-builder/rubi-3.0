@@ -18,6 +18,7 @@ import {
   fetchDashboardSummary,
   fetchModels,
   understandTranscript,
+  undoBatch,
   updateTask
 } from '../lib/api';
 import { useVoiceCapture } from '../hooks/useVoiceCapture';
@@ -45,6 +46,28 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
   const [approving, setApproving] = useState(false);
   const [understandError, setUnderstandError] = useState<string | null>(null);
   const [understandMissingKey, setUnderstandMissingKey] = useState(false);
+  const [pendingUndo, setPendingUndo] = useState<{ id: string; count: number } | null>(null);
+
+  useEffect(() => {
+    if (!pendingUndo) return;
+    const timer = window.setTimeout(() => {
+      setPendingUndo(null);
+    }, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [pendingUndo]);
+
+  const handleUndo = useCallback(async (undoId: string) => {
+    try {
+      const res = await undoBatch(undoId);
+      setSummary(res.summary);
+      setRegionState(res.summary.todayTasks.length === 0 ? 'empty' : 'full');
+      setPendingUndo(null);
+      toast.success('Changes undone');
+    } catch (err) {
+      toast.error((err as Error).message);
+      setPendingUndo(null);
+    }
+  }, []);
 
   const loadData = useCallback(async () => {
     setRegionState('loading');
@@ -152,7 +175,19 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
       if (toApprove.length === (reviewChanges?.length ?? 0)) {
         voice.setTranscript('');
       }
-      toast.success(`Saved ${res.appliedCount} change${res.appliedCount === 1 ? '' : 's'}`);
+      if (res.undoId) {
+        const currentUndoId = res.undoId;
+        setPendingUndo({ id: currentUndoId, count: res.appliedCount });
+        toast(`Saved ${res.appliedCount} change${res.appliedCount === 1 ? '' : 's'}`, {
+          duration: 10_000,
+          action: {
+            label: 'Undo',
+            onClick: () => {
+              void handleUndo(currentUndoId);
+            }
+          }
+        });
+      }
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -362,6 +397,25 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
         )}
       </section>
 
+      {/* 10-Second Undo Bar */}
+      {pendingUndo && (
+        <div
+          role="status"
+          className="rubi-surface p-4 flex items-center justify-between gap-3 border-accent"
+        >
+          <p className="text-token-sm text-ink">
+            Saved {pendingUndo.count} change{pendingUndo.count === 1 ? '' : 's'}.
+          </p>
+          <button
+            type="button"
+            onClick={() => void handleUndo(pendingUndo.id)}
+            className="rubi-btn-secondary h-control-sm px-4 text-token-sm"
+          >
+            Undo
+          </button>
+        </div>
+      )}
+
       {/* Review Screen (Mandatory Approval Gate — Rule 5) */}
       {reviewChanges !== null && (
         <ReviewPanel
@@ -531,8 +585,11 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
             {summary && summary.recentCaptures.length > 0 ? (
               <div className="rubi-surface divide-y divide-hairline overflow-hidden">
                 {summary.recentCaptures.map((act) => (
-                  <div key={act.id} className="p-3.5 space-y-0.5">
+                  <div key={act.id} className="p-3.5 space-y-1">
                     <p className="text-token-sm text-ink">{act.summary}</p>
+                    {act.transcript && (
+                      <p className="text-token-xs text-muted line-clamp-2">{act.transcript}</p>
+                    )}
                     <p className="text-token-xs text-muted">
                       {new Date(act.createdAt).toLocaleTimeString('en-IN', {
                         hour: 'numeric',

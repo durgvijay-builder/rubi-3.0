@@ -1,14 +1,16 @@
 import { createApp } from './app.js';
 import { createTaskRepository } from './db/repository.js';
 import { createProviderStore } from './db/providerStore.js';
+import { createExtrasStore } from './db/extrasStore.js';
 
 async function bootstrap(): Promise<void> {
   const port = Number(process.env.PORT || 3000);
-  const [taskRepo, providerStore] = await Promise.all([
+  const [taskRepo, providerStore, extrasStore] = await Promise.all([
     createTaskRepository(),
-    createProviderStore()
+    createProviderStore(),
+    createExtrasStore()
   ]);
-  const app = createApp({ taskRepo, providerStore });
+  const app = createApp({ taskRepo, providerStore, extrasStore });
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`[R.U.B.I. 3.0] Server running on http://localhost:${port}`);

@@ -3,6 +3,7 @@ import { MISSING_KEY_MESSAGE, SAMPLE_VOICE_SENTENCE, type UnderstandResponseDto 
 import { createApp } from './app.js';
 import { InMemoryTaskRepository } from './db/repository.js';
 import { InMemoryProviderStore } from './db/providerStore.js';
+import { InMemoryExtrasStore } from './db/extrasStore.js';
 
 describe('@rubi/server API (M0 + M2 + M3)', () => {
   it('responds on /api/health and serves tasks CRUD + summary', async () => {
@@ -143,10 +144,67 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
         })
       });
       expect(approveRes.status).toBe(200);
-      const approved = (await approveRes.json()) as { ok: boolean; appliedCount: number };
+      const approved = (await approveRes.json()) as { ok: boolean; appliedCount: number; undoId: string };
       expect(approved.ok).toBe(true);
       expect(approved.appliedCount).toBe(understood.changes.length);
+      expect(approved.undoId).toBeTruthy();
+
+      // M5: Undo restores exact prior state atomically
+      const undoRes = await fetch(`${base}/api/tasks/undo/${approved.undoId}`, { method: 'POST' });
+      expect(undoRes.status).toBe(200);
+      expect((await taskRepo.listTasks()).length).toBe(beforeCount);
     } finally {
+      server.close();
+    }
+  });
+
+  it('supports Dictionary substitution, Activity Log, and offline mock LLM extraction (M5)', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    const extrasStore = new InMemoryExtrasStore();
+    await Promise.all([taskRepo.init(), providerStore.init(), extrasStore.init()]);
+    const app = createApp({ taskRepo, providerStore, extrasStore });
+    const server = app.listen(0);
+    process.env.RUBI_MOCK_LLM = '1';
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      // Add custom dictionary word
+      const dictRes = await fetch(`${base}/api/dictionary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ spoken: 'mlops', replacement: 'MLOps' })
+      });
+      expect(dictRes.status).toBe(201);
+
+      // Activate cloud LLM with fake key in mock mode
+      await providerStore.saveConfig({
+        job: 'llm',
+        providerId: 'gemini',
+        apiKey: 'mock_test_key_1234',
+        isActive: true,
+        isConnected: true
+      });
+
+      const res = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: 'Add mlops lab record tomorrow evening 1 hour' })
+      });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as UnderstandResponseDto;
+      expect(data.cleanedTranscript).toContain('MLOps');
+      expect(data.engineUsed).toBe('Gemini');
+      expect(data.changes.length).toBe(1);
+
+      const actRes = await fetch(`${base}/api/activity`).then(
+        (r) => r.json() as Promise<{ activities: Array<{ type: string }> }>
+      );
+      expect(actRes.activities.some((a) => a.type === 'voice_capture')).toBe(true);
+    } finally {
+      delete process.env.RUBI_MOCK_LLM;
       server.close();
     }
   });
