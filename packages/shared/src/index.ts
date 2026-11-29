@@ -131,19 +131,19 @@ export type VoiceIntentType = 'add' | 'reschedule' | 'update' | 'delete' | 'comm
 export function routeVoiceIntent(utterance: string): VoiceIntentType {
   const clean = utterance.trim().toLowerCase();
 
-  if (/\b(show tasks|dikhao|aaj ke tasks|list tasks)\b/i.test(clean)) {
+  if (/\b(show tasks|dikhao|tasks dikhao|aaj ke tasks|list tasks|kya kaam hai)\b/i.test(clean)) {
     return 'command_show';
   }
-  if (/\b(mark done|complete kar|ho gaya|khatam kar|tick kar)\b/i.test(clean)) {
+  if (/\b(mark done|complete kar|ho gaya|khatam kar|finish kar|tick kar|done mark kar)\b/i.test(clean)) {
     return 'command_done';
   }
-  if (/\b(delete|remove|hata do|cancel kar|drop kar)\b/i.test(clean)) {
+  if (/\b(delete|remove|hata do|hata dena|cancel kar|drop kar|mat karo|nahi karna)\b/i.test(clean)) {
     return 'delete';
   }
-  if (/\b(reschedule|shift kar|postpone|aage badha|move to|shift to)\b/i.test(clean)) {
+  if (/\b(reschedule|shift kar|postpone|aage badha|delay kar|move to|shift to|pe shift)\b/i.test(clean)) {
     return 'reschedule';
   }
-  if (/\b(update|change|rename|edit|priority badal)\b/i.test(clean)) {
+  if (/\b(update|change|rename|edit|priority badal|badal do)\b/i.test(clean)) {
     return 'update';
   }
   return 'add';
@@ -223,6 +223,7 @@ export type HealthResponse = z.infer<typeof HealthResponseSchema>;
 
 export * from './types.js';
 export * from './catalog.js';
+export * from './modelLibrary.js';
 export * from './rulesEngine.js';
 
 

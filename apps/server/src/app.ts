@@ -9,6 +9,7 @@ import { InMemoryProviderStore, type ProviderStore } from './db/providerStore.js
 import { InMemoryExtrasStore, type ExtrasStore } from './db/extrasStore.js';
 import { createTasksRouter } from './routes/tasks.js';
 import { createModelsRouter } from './routes/models.js';
+import { getModelLibrary, type ModelLibrary } from './services/modelLibraryService.js';
 import { createVoiceRouter } from './routes/voice.js';
 import { createExtrasRouter } from './routes/extras.js';
 
@@ -19,6 +20,7 @@ export interface AppDependencies {
   taskRepo?: TaskRepository;
   providerStore?: ProviderStore;
   extrasStore?: ExtrasStore;
+  modelLibrary?: ModelLibrary;
 }
 
 export function createApp(deps?: AppDependencies): Express {
@@ -26,6 +28,7 @@ export function createApp(deps?: AppDependencies): Express {
   const taskRepo = deps?.taskRepo ?? new InMemoryTaskRepository();
   const providerStore = deps?.providerStore ?? new InMemoryProviderStore();
   const extrasStore = deps?.extrasStore ?? new InMemoryExtrasStore();
+  const modelLibrary = deps?.modelLibrary ?? getModelLibrary();
 
   app.use(cors());
   app.use(express.json({ limit: '20mb' }));
@@ -41,7 +44,7 @@ export function createApp(deps?: AppDependencies): Express {
   });
 
   app.use('/api', createTasksRouter(taskRepo));
-  app.use('/api', createModelsRouter(providerStore, taskRepo));
+  app.use('/api', createModelsRouter(providerStore, taskRepo, modelLibrary));
   app.use('/api', createVoiceRouter(taskRepo, providerStore, extrasStore));
   app.use('/api', createExtrasRouter(extrasStore, taskRepo));
 

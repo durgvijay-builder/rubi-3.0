@@ -37,6 +37,12 @@ data/
 *.db
 *.db-journal
 
+# Downloaded speech and decision models (large; never commit)
+*.gguf
+*.gguf.partial
+*.Modelfile
+library-state.json
+
 # Agent & Design context files
 .agent/
 .claude/

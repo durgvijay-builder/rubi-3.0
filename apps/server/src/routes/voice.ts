@@ -60,30 +60,58 @@ export function createVoiceRouter(
         !cleanedTranscript.includes('.') &&
         (simpleIntent === 'command_show' || simpleIntent === 'command_done');
 
-      let changes: ProposedChange[] = [];
-      let commandAction: UnderstandResponseDto['commandAction'];
+      // 1. Run deterministic Rules Engine first (100% offline, pure Hinglish domain logic)
+      const rulesResult = extractProposedChangesWithRules(cleanedTranscript, existingTasks, new Date());
+      let changes: ProposedChange[] = rulesResult.changes;
+      let commandAction: UnderstandResponseDto['commandAction'] = rulesResult.commandAction;
       let engineUsed = 'Rules';
 
-      if (isSimpleSingleCommand || !activeLlm || activeLlm.catalog.id === 'rules') {
-        const result = extractProposedChangesWithRules(cleanedTranscript, existingTasks, new Date());
-        changes = result.changes;
-        commandAction = result.commandAction;
-        engineUsed = 'Rules';
-      } else {
+      // 2. If a Cloud or Local LLM is active, run in Hybrid Mode (Rules + LLM)
+      if (!isSimpleSingleCommand && activeLlm && activeLlm.catalog.id !== 'rules') {
         if (activeLlm.catalog.requiresKey && !activeLlm.config.apiKey?.trim()) {
           res.status(400).json({ code: 'MISSING_KEY', error: MISSING_KEY_MESSAGE });
           return;
         }
-        changes = await understandWithLlmProvider({
-          providerId: activeLlm.catalog.id,
-          apiKey: activeLlm.config.apiKey,
-          baseUrl: activeLlm.config.baseUrl,
-          model: activeLlm.config.model || activeLlm.catalog.defaultModel,
-          cleanedTranscript,
-          existingTasks,
-          timezone: settings.timezone || 'Asia/Kolkata'
-        });
-        engineUsed = activeLlm.catalog.name;
+
+        try {
+          const llmChanges = await understandWithLlmProvider({
+            providerId: activeLlm.catalog.id,
+            apiKey: activeLlm.config.apiKey,
+            baseUrl: activeLlm.config.baseUrl,
+            model: activeLlm.config.model || activeLlm.catalog.defaultModel,
+            cleanedTranscript,
+            existingTasks,
+            timezone: settings.timezone || 'Asia/Kolkata'
+          });
+
+          if (llmChanges.length > 0) {
+            // Reconcile and enrich: combine LLM understanding with Rules' exact dates/reminders
+            changes = llmChanges.map((lc, idx) => {
+              const ruleMatch = rulesResult.changes[idx];
+              return {
+                ...lc,
+                effortMinutes: lc.effortMinutes || ruleMatch?.effortMinutes || 30,
+                deadline: lc.deadline || ruleMatch?.deadline || null,
+                scheduledFor: lc.scheduledFor || ruleMatch?.scheduledFor || null,
+                reminderOffsetMinutes:
+                  lc.reminderOffsetMinutes ?? ruleMatch?.reminderOffsetMinutes ?? null
+              };
+            });
+            engineUsed = activeLlm.catalog.name;
+          } else if (rulesResult.changes.length > 0) {
+            changes = rulesResult.changes;
+            engineUsed = 'Rules';
+          }
+        } catch (llmErr) {
+          // Graceful fallback to Rules engine if local server or cloud API encounters an error
+          if (rulesResult.changes.length > 0) {
+            changes = rulesResult.changes;
+            commandAction = rulesResult.commandAction;
+            engineUsed = 'Rules';
+          } else {
+            throw llmErr;
+          }
+        }
       }
 
       const cycleCheck = validateBatchDependencies(existingTasks, changes);

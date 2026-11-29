@@ -17,7 +17,7 @@
     <script>
       (function () {
         try {
-          var stored = localStorage.getItem('rubi-theme') || 'system';
+          var stored = localStorage.getItem('rubi-theme') || 'light';
           var resolved =
             stored === 'system'
               ? window.matchMedia('(prefers-color-scheme: dark)').matches

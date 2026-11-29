@@ -162,6 +162,17 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     models: ['whisper-large-v3-turbo', 'whisper-medium', 'whisper-small'],
     runtimeLabel: 'OpenAI-compatible endpoint (LOCAL_STT_URL)'
   },
+  {
+    id: 'library-stt',
+    job: 'stt',
+    mode: 'local',
+    name: 'Downloaded speech model',
+    monogram: 'D',
+    requiresKey: false,
+    defaultModel: 'downloaded-speech-model',
+    models: ['downloaded-speech-model'],
+    note: 'Selected from the one-click speech catalog.'
+  },
 
   // --- TASK UNDERSTANDING (Cloud) ---
   {
@@ -267,6 +278,18 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     defaultModel: 'llama3.2',
     models: ['llama3.2', 'qwen2.5:7b', 'mistral'],
     runtimeLabel: 'OpenAI-compatible server (LOCAL_LLM_URL)'
+  },
+  {
+    id: 'library-llm',
+    job: 'llm',
+    mode: 'local',
+    name: 'Downloaded decision model',
+    monogram: 'D',
+    requiresKey: false,
+    defaultBaseUrl: 'http://127.0.0.1:11434/v1/chat/completions',
+    defaultModel: 'downloaded-decision-model',
+    models: ['downloaded-decision-model'],
+    note: 'Selected from the one-click decision catalog. Runs through Ollama when it is installed.'
   }
 ];
 

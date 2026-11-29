@@ -26,6 +26,8 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV DEFAULT_TIMEZONE=Asia/Kolkata
+# One-click downloads. Compose mounts a named volume here.
+ENV RUBI_MODELS_DIR=/app/data/models
 
 COPY --from=builder /app /app
 

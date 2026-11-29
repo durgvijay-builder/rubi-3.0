@@ -4,6 +4,15 @@ R.U.B.I. 3.0 is a voice-first smart to-do web application built for Indian stude
 
 Tap the microphone and speak naturally in **English, Hindi, or Hinglish**. R.U.B.I. transcribes speech into text (**speech-to-text only** — there is no text-to-speech anywhere), cleans spoken fillers and self-corrections, extracts proposed task mutations (`add`, `reschedule`, `update`, `delete`, reminders, effort estimates, and dependencies), and opens a **Review screen** before anything is saved.
 
+## Defaults (no install beyond Docker or Node)
+
+| Job | Default | Needs |
+| :--- | :--- | :--- |
+| Speech to text | Groq is selected on a fresh start, but it stays **Needs key** until you configure it. Use **Browser speech** with zero keys, or **Configure** a cloud key. | Browser speech needs internet and the browser speech service. Cloud needs that provider's API key. |
+| Task understanding | **Rules** | Nothing. Offline, no key, no Ollama. |
+
+Do not expect a downloaded Nemotron or Gemma file to become the live engine by itself. See [How speech and task understanding work](#how-speech-and-task-understanding-work).
+
 ## Quickstart (Zero-Config Docker)
 
 No `.env` file or API keys are required to start the full stack:
@@ -14,9 +23,35 @@ docker compose up --build
 
 Open **http://localhost:3000** once the container starts.
 
-- `db` runs PostgreSQL 16 (`postgres:16-alpine`) with a healthcheck and named volume.
+- `db` runs PostgreSQL 16 (`postgres:16-alpine`) with a healthcheck and named volume `rubi_pgdata`.
 - `app` runs Prisma schema push (`db push`), an idempotent demo seed, and serves both the `/api/*` backend and the built React SPA on port `3000`.
-- See [.env.example](.env.example) for optional environment variables (cloud API keys and local model URLs). All API keys can also be configured directly from the **Models** page and are stored only on the backend (masked in API responses).
+- Downloaded model files persist in the named volume `rubi_models` (`RUBI_MODELS_DIR=/app/data/models`).
+- Docker does **not** install or start Ollama or a local speech server. `LOCAL_STT_URL` and `LOCAL_LLM_URL` point at `host.docker.internal` so a server you already run on the host can be reached. On Linux, Compose adds `host.docker.internal` via `extra_hosts`.
+- Optional keys and URLs belong in a `.env` file next to `docker-compose.yml` (see [.env.example](.env.example)). Compose forwards them into `app`. Keys can also be saved from the **Models** page and are stored only on the backend (masked in API responses).
+
+## How speech and task understanding work
+
+Two separate jobs. Speech writes the transcript. Task understanding proposes task changes from that transcript. Review still has to approve them.
+
+### Speech to text
+
+| Option | What it does | Requirement |
+| :--- | :--- | :--- |
+| Browser speech | Mic uses the browser Web Speech API (`en-IN`, `hi-IN`). | Internet. Some browsers (Brave shields, blocked speech service) show an unreachable error. Switch to a cloud model. |
+| Cloud (Groq, OpenAI, Deepgram, ElevenLabs, Mistral, Gnani Prisma) | Recorded audio is sent to that provider. | **Configure** with an API key, then **Use**. **Use** is hidden until the provider is connected. Only one speech engine is in use at a time. |
+| Local transcription server | Posts audio to an OpenAI-compatible URL (`LOCAL_STT_URL`, default `http://localhost:8000/v1/audio/transcriptions`). | You run that server yourself. R.U.B.I. does not start it. |
+| Download models | Saves a GGUF speech file (Parakeet, Nemotron, Whisper, and others) under the models directory. | The file is stored and can be marked selected. Live microphone transcription of those files is **not** running inside this web server. Use Browser speech, Cloud, or your own local transcription server for live speech. |
+
+### Task understanding (decision making)
+
+| Option | What it does | Requirement |
+| :--- | :--- | :--- |
+| Rules | Built-in Hinglish/English rules. Dates, times, reminders, and simple commands. Always the fallback. | None. This is the default. |
+| Cloud (Gemini, OpenAI, Groq, Anthropic, OpenRouter, OpenAI-compatible URL) | Hybrid: Rules run first, then the LLM. If the LLM fails, Rules keep the result. | **Configure** a key (or a custom base URL), then **Use**. |
+| Local model server | OpenAI-compatible chat URL (`LOCAL_LLM_URL`, default Ollama at `http://localhost:11434/v1/chat/completions`). | Ollama, LM Studio, or similar already running. |
+| Download models | Saves a decision GGUF (SpeakoFlow Mini, Gemma 3 1B, Gemma 4 E2B, and others). **Use** registers it with Ollama as `rubi-<id>` and selects it. | **Ollama installed and running** on the machine that serves the API. If Ollama is missing, the file stays on disk and Rules stays in use. On server start, a decision model already set to **In use** is warmed through Ollama again. |
+
+Another provider that speaks the OpenAI HTTP API can be used without a new card: **OpenAI-compatible URL** for task understanding, or **Local transcription server** for speech.
 
 ## Local Development
 
@@ -34,6 +69,8 @@ To run the production single-port server locally after building:
 pnpm start
 ```
 
+Development uses the API on port `3001` and the Vite client on port `3000` (`pnpm dev`). Model downloads land in `data/models` unless `RUBI_MODELS_DIR` is set.
+
 ## Architecture
 
 TypeScript monorepo managed with `pnpm` workspaces:
@@ -44,13 +81,14 @@ TypeScript monorepo managed with `pnpm` workspaces:
 
 ## Key Capabilities
 
-- **Speech-to-text only (no TTS)**: Supports Cloud providers (Groq, OpenAI, Deepgram, ElevenLabs, Mistral, Gnani Prisma), **Browser speech (free, needs internet)** via the Web Speech API (`en-IN`, `hi-IN`), and local OpenAI-compatible transcription servers (`LOCAL_STT_URL`).
-- **Task understanding**: Built-in offline **Rules** engine (always ready, no key), Cloud LLM providers (Gemini, OpenAI, Groq, Anthropic, OpenRouter, or any OpenAI-compatible URL), and local model servers (`LOCAL_LLM_URL`, e.g., Ollama).
+- **Speech-to-text only (no TTS)**: Cloud providers (Groq, OpenAI, Deepgram, ElevenLabs, Mistral, Gnani Prisma), **Browser speech (free, needs internet)** via the Web Speech API (`en-IN`, `hi-IN`), a local OpenAI-compatible transcription URL (`LOCAL_STT_URL`), and a one-click download catalog of speech GGUF files. Downloaded speech files are stored; live transcription uses Browser speech, Cloud, or your own transcription server.
+- **Hybrid Task Understanding (Rules + LLM)**: Built-in offline **Rules** (default, no key) plus optional Cloud or local LLMs (Gemini, OpenAI, Groq, Anthropic, OpenRouter, any OpenAI-compatible URL, Ollama, LM Studio). Rules run first for dates, times, and reminder offsets. If an external model is unreachable, R.U.B.I. falls back to Rules. Downloaded decision models run only through Ollama.
+- **Model library**: **On this computer** lists Recommended and All models (languages, size, accuracy, speed). **Download** streams the file into `RUBI_MODELS_DIR`. **Use** on a cloud card appears only after that provider is configured, and only one engine per job is active. `GET /api/models/discover` lists models from a running Ollama or LM Studio server.
 - **Mandatory Review Gate**: Nothing from voice is ever saved without approval. Review cards are tagged `New`, `Moved`, or `Removed` with inline `Edit`, `Reject`, `Approve`, `Approve all`, batch totals (`Total tasks`, `Total time`), and dependency cycle blocking.
 - **10-Second Undo & Activity Log**: Batch approvals snapshot prior state for instant atomic rollback within 10 seconds and log readable activity entries.
 - **Custom Dictionary & Spoken Corrections**: Handles fillers and spoken corrections (`"nahi"`, `"scratch that"`, `"actually"`) and applies custom Dictionary replacements (such as course or subject acronyms).
 - **Persistent Reminders**: Fires in-app toasts and Browser Notifications while the app is open (never TTS).
-- **Themes & Accessibility**: `Light`, `Dark`, and `System` themes via CSS variables (`data-theme` on `<html>`), `prefers-reduced-motion` support, keyboard navigation, and an interactive spotlight **Guided Tour**.
+- **Themes & Accessibility**: `Light` (default), `Dark`, and `System` themes via CSS custom properties (`data-theme` on `<html>`), centered dialog modals for task creation and editing, `prefers-reduced-motion` support, keyboard navigation, and a multi-page spotlight **Guided Tour** (Home, Tasks, Models, Settings).
 
 ## Ported Pure Logic (from `rubi-2.0`)
 
@@ -67,9 +105,10 @@ All UI, backend routes, Prisma schema, provider catalog, transcript clean-up, fu
 
 1. Start the app with `docker compose up --build` and open `http://localhost:3000`.
 2. Step through or skip the first-launch **Guided Tour** (replayable anytime under **Settings -> Take the tour**).
-3. Tap the microphone on **Home** before adding any key: R.U.B.I. displays `"The key is not set. First of all set the key."` with an **Open Models** button while the app remains fully usable.
+3. Tap the microphone on **Home**. With no cloud key, either switch to **Browser speech** or open **Models** and configure a key. The exact missing-key message is `"The key is not set. First of all set the key."` Task understanding stays on **Rules**, so review still works.
 4. Open **Models**:
-   - Click **Use** on **Browser speech (free, needs internet)** to try live voice with zero keys, or click any Cloud provider card (e.g., Groq) to enter an API key and test a real connection with **Save and connect**.
+   - Speech to text: **Configure** a cloud card (for example Groq), then **Use**. Or **Use** **Browser speech (free, needs internet)** with zero keys.
+   - Task understanding: leave **Rules** in use. A downloaded Gemma (or similar) needs Ollama before **Use** will switch off Rules.
 5. Return to **Home**, click **Use sample sentence** (or speak it):
    > *"Aaj dost ka birthday hai, non-urgent tasks kal pe shift kar do. ML test next month hai, toh uski prep hata do. Maths for ML assignment add karo, kal raat 9 baje tak, do ghante ka kaam, do ghante pehle yaad dilana. DSA practice bhi add karo, ek ghanta."*
 6. Click **Review your changes**: inspect the `Moved`, `Removed`, and `New` cards, edit any field inline, verify **Total tasks** and **Total time**, then click **Approve all**.

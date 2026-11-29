@@ -1,9 +1,13 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MISSING_KEY_MESSAGE, SAMPLE_VOICE_SENTENCE, type UnderstandResponseDto } from '@rubi/shared';
 import { createApp } from './app.js';
 import { InMemoryTaskRepository } from './db/repository.js';
 import { InMemoryProviderStore } from './db/providerStore.js';
 import { InMemoryExtrasStore } from './db/extrasStore.js';
+import { ModelLibrary } from './services/modelLibraryService.js';
 
 describe('@rubi/server API (M0 + M2 + M3)', () => {
   it('responds on /api/health and serves tasks CRUD + summary', async () => {
@@ -205,6 +209,54 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       expect(actRes.activities.some((a) => a.type === 'voice_capture')).toBe(true);
     } finally {
       delete process.env.RUBI_MOCK_LLM;
+      server.close();
+    }
+  });
+
+  it('lists the speech and decision catalogs and keeps one cloud model in use', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    const library = new ModelLibrary(fs.mkdtempSync(path.join(os.tmpdir(), 'rubi-models-')), []);
+    const app = createApp({ taskRepo, providerStore, modelLibrary: library });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      const listed = await fetch(`${base}/api/models/library`).then(
+        (r) => r.json() as Promise<{ models: Array<{ id: string; job: string; name: string }> }>
+      );
+      expect(listed.models.some((model) => model.id === 'nemotron-3.5-asr-streaming-0.6b')).toBe(true);
+      expect(listed.models.some((model) => model.id === 'gemma-4-e2b' && model.job === 'llm')).toBe(true);
+
+      const tooSoon = await fetch(`${base}/api/models/library/use`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'nemotron-3.5-asr-streaming-0.6b' })
+      });
+      expect(tooSoon.status).toBe(400);
+
+      await providerStore.saveConfig({
+        job: 'stt',
+        providerId: 'openai',
+        apiKey: 'sk-test-key-1234567890',
+        isConnected: true,
+        isActive: false
+      });
+      const switched = await fetch(`${base}/api/models/use`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job: 'stt', providerId: 'openai' })
+      });
+      expect(switched.status).toBe(200);
+      const body = (await switched.json()) as {
+        overview: { activeStt: { catalog: { id: string } }; stt: Array<{ catalog: { id: string }; isActive: boolean }> };
+      };
+      expect(body.overview.activeStt.catalog.id).toBe('openai');
+      expect(body.overview.stt.filter((provider) => provider.isActive)).toHaveLength(1);
+    } finally {
       server.close();
     }
   });

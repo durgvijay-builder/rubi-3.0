@@ -21,7 +21,7 @@ export function resolveTheme(preference: ThemePreference, systemPrefersDark: boo
 }
 
 function getInitialPreference(): ThemePreference {
-  if (typeof window === 'undefined') return 'system';
+  if (typeof window === 'undefined') return 'light';
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved === 'light' || saved === 'dark' || saved === 'system') {
@@ -30,7 +30,7 @@ function getInitialPreference(): ThemePreference {
   } catch {
     // Ignore storage access restrictions
   }
-  return 'system';
+  return 'light';
 }
 
 function getSystemPrefersDark(): boolean {

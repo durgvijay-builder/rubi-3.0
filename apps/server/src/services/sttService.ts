@@ -47,7 +47,7 @@ export async function testProviderConnection(params: {
     return { ok: false, message: `Unknown provider: ${params.providerId}` };
   }
 
-  if (entry.id === 'rules' || entry.mode === 'browser') {
+  if (entry.id === 'rules' || entry.mode === 'browser' || entry.id === 'library-stt' || entry.id === 'library-llm') {
     return { ok: true, message: 'Ready' };
   }
 
@@ -182,6 +182,12 @@ export async function transcribeAudioWithProvider(params: {
     const err = new Error(MISSING_KEY_MESSAGE) as Error & { code?: string };
     err.code = 'MISSING_KEY';
     throw err;
+  }
+
+  if (entry.id === 'library-stt') {
+    throw new Error(
+      `${params.model} is saved on this computer and selected. Live transcription for this downloaded speech model is not available in R.U.B.I. yet. Choose Browser speech or a cloud model to transcribe right now.`
+    );
   }
 
   const audioBuffer = Buffer.from(params.audioBase64, 'base64');

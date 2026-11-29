@@ -142,7 +142,7 @@ export function SettingsPage({ onStartTour }: SettingsPageProps): React.JSX.Elem
       >
         <div className="space-y-6">
           {/* Appearance */}
-          <section className="rubi-surface p-6 space-y-4">
+          <section className="rubi-surface p-6 space-y-4" data-tour="settings-appearance">
             <h2 className="text-token-base text-ink">Appearance</h2>
             <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Appearance">
               {themeOptions.map((opt) => {
@@ -168,7 +168,7 @@ export function SettingsPage({ onStartTour }: SettingsPageProps): React.JSX.Elem
           </section>
 
           {/* Language, Timezone & Reminder Defaults */}
-          <section className="rubi-surface p-6 space-y-5">
+          <section className="rubi-surface p-6 space-y-5" data-tour="settings-language">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <label htmlFor="settings-language" className="text-token-sm text-ink block">
@@ -251,7 +251,7 @@ export function SettingsPage({ onStartTour }: SettingsPageProps): React.JSX.Elem
           </section>
 
           {/* Custom Dictionary */}
-          <section className="rubi-surface p-6 space-y-4">
+          <section className="rubi-surface p-6 space-y-4" data-tour="settings-dictionary">
             <div className="space-y-1">
               <h2 className="text-token-base text-ink">Dictionary</h2>
               <p className="text-token-xs text-muted">
@@ -314,11 +314,14 @@ export function SettingsPage({ onStartTour }: SettingsPageProps): React.JSX.Elem
           </section>
 
           {/* Guided Tour */}
-          <section className="rubi-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <section
+            className="rubi-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            data-tour="settings-tour"
+          >
             <div className="space-y-1">
               <h2 className="text-token-base text-ink">Take the tour</h2>
               <p className="text-token-xs text-muted">
-                Walk through the mic, Review your changes, Tasks, Models, and Settings.
+                Walk through Home, Tasks, Models (speech and decision making), and Settings in detail.
               </p>
             </div>
             <button

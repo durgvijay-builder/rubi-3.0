@@ -4,7 +4,6 @@ import { toast } from 'sonner';
 import {
   formatDurationMinutes,
   MISSING_KEY_MESSAGE,
-  SAMPLE_VOICE_SENTENCE,
   type CycleCheckResult,
   type DashboardSummaryDto,
   type ModelsOverviewDto,
@@ -226,11 +225,21 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
           ? 'Understanding…'
           : 'Ready';
 
-  const activeSttName = modelsOverview?.activeStt?.catalog.name ?? 'Speech to text';
+  const activeSttName =
+    modelsOverview?.activeStt?.catalog.id === 'library-stt'
+      ? modelsOverview.activeStt.model
+      : modelsOverview?.activeStt?.catalog.name ?? 'Speech to text';
   const activeSttStatus = modelsOverview?.activeStt?.status ?? 'Needs key';
   const activeError = voice.error || understandError;
+  const browserSpeechBlocked =
+    Boolean(activeError) &&
+    modelsOverview?.activeStt?.catalog.mode === 'browser' &&
+    /unreachable|blocked|Cloud STT|configure a Cloud/i.test(activeError || '');
   const showOpenModelsForError =
-    voice.missingKeyError || understandMissingKey || activeError === MISSING_KEY_MESSAGE;
+    voice.missingKeyError ||
+    understandMissingKey ||
+    activeError === MISSING_KEY_MESSAGE ||
+    browserSpeechBlocked;
 
   return (
     <div className="space-y-8 flex-1 flex flex-col">
@@ -326,22 +335,10 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
               rows={2}
               value={voice.transcript}
               onChange={(e) => voice.setTranscript(e.target.value)}
-              placeholder={SAMPLE_VOICE_SENTENCE}
+              placeholder="Speak or type your tasks in English, Hindi, or Hinglish…"
               className="rubi-input w-full p-3 text-token-sm"
             />
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  voice.clearError();
-                  setUnderstandError(null);
-                  voice.setTranscript(SAMPLE_VOICE_SENTENCE);
-                }}
-                className="text-token-xs text-accent hover:text-accent-strong"
-              >
-                Use sample sentence
-              </button>
-
+            <div className="flex flex-wrap items-center justify-end gap-3">
               <button
                 type="button"
                 data-tour="review-anchor"
@@ -446,6 +443,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
       {/* Summary Figures */}
       <section
         aria-label="Summary"
+        data-tour="home-summary"
         className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-y border-hairline py-5"
       >
         <div className="space-y-1">
@@ -541,7 +539,6 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
                         </p>
                         <p className="text-token-xs text-muted capitalize">
                           {task.priority}
-                          {task.timeSlot ? `, ${task.timeSlot}` : ''}
                         </p>
                       </div>
                     </div>

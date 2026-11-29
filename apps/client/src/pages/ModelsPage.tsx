@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ExternalLink, Globe, X } from 'lucide-react';
+import { Check, ExternalLink, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   LANGUAGE_OPTIONS,
@@ -11,8 +11,10 @@ import {
   type ProviderStateDto,
   type ProviderStatusLabel
 } from '@rubi/shared';
-import { connectProvider, fetchModels, useProvider } from '../lib/api';
+import { connectProvider, discoverModels, fetchModels, useProvider } from '../lib/api';
 import { DataRegion, type RegionState } from '../components/DataRegion';
+import { ModelLibrary } from '../components/ModelLibrary';
+import { ProviderIcon } from '../components/ProviderIcon';
 
 type ModeSwitch = 'local' | 'cloud';
 
@@ -42,6 +44,8 @@ export function ModelsPage(): React.JSX.Element {
   const [connecting, setConnecting] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [activatingId, setActivatingId] = useState<string | null>(null);
+  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
+  const [discovering, setDiscovering] = useState(false);
 
   const loadModels = useCallback(async () => {
     setRegionState('loading');
@@ -60,6 +64,15 @@ export function ModelsPage(): React.JSX.Element {
     void loadModels();
   }, [loadModels]);
 
+  useEffect(() => {
+    const onTourTab = (event: Event): void => {
+      const tab = (event as CustomEvent<string>).detail;
+      if (tab === 'stt' || tab === 'llm') setActiveTab(tab);
+    };
+    window.addEventListener('rubi-tour-models-tab', onTourTab);
+    return () => window.removeEventListener('rubi-tour-models-tab', onTourTab);
+  }, []);
+
   const openSetupDialog = (provider: ProviderStateDto): void => {
     setSelectedProvider(provider);
     setApiKeyInput('');
@@ -67,6 +80,25 @@ export function ModelsPage(): React.JSX.Element {
     setBaseUrlInput(provider.baseUrl || provider.catalog.defaultBaseUrl || '');
     setLanguageInput(provider.language || 'hinglish');
     setDialogError(provider.lastError);
+    setDiscoveredModels([]);
+  };
+
+  const handleDiscover = async (): Promise<void> => {
+    const url = baseUrlInput.trim() || selectedProvider?.catalog.defaultBaseUrl || '';
+    if (!url) {
+      toast.error('Enter an endpoint URL first');
+      return;
+    }
+    setDiscovering(true);
+    try {
+      const list = await discoverModels(url, apiKeyInput.trim() || undefined);
+      setDiscoveredModels(list);
+      toast.success(`Discovered ${list.length} installed model${list.length === 1 ? '' : 's'}`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setDiscovering(false);
+    }
   };
 
   const handleSaveAndConnect = async (e: React.FormEvent): Promise<void> => {
@@ -121,7 +153,7 @@ export function ModelsPage(): React.JSX.Element {
     return (
       <div className="space-y-6">
         {/* Segmented Switch: On this computer | Cloud */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4" data-tour="models-mode">
           <div
             className="inline-flex p-1 rounded-token-md bg-surface-strong border border-hairline"
             role="radiogroup"
@@ -157,57 +189,88 @@ export function ModelsPage(): React.JSX.Element {
 
           <p className="text-token-xs text-muted">
             {job === 'stt'
-              ? `In use: ${overview?.activeStt?.catalog.name ?? 'None'}`
-              : `In use: ${overview?.activeLlm?.catalog.name ?? 'Rules'}`}
+              ? `In use: ${
+                  overview?.activeStt?.catalog.id === 'library-stt'
+                    ? overview.activeStt.model
+                    : overview?.activeStt?.catalog.name ?? 'None'
+                }`
+              : `In use: ${
+                  overview?.activeLlm?.catalog.id === 'library-llm'
+                    ? overview.activeLlm.model
+                    : overview?.activeLlm?.catalog.name ?? 'Rules'
+                }`}
           </p>
         </div>
 
         {/* Cloud Provider Grid */}
         {mode === 'cloud' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {cloudProviders.map((provider) => (
-              <button
-                key={provider.catalog.id}
-                type="button"
-                onClick={() => openSetupDialog(provider)}
-                className={`rubi-surface-interactive p-5 text-left flex flex-col justify-between gap-4 ${
-                  provider.isActive ? 'border-accent' : ''
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      aria-hidden="true"
-                      className="h-10 w-10 rounded-token-md bg-surface-strong border border-hairline text-ink font-medium text-token-base inline-flex items-center justify-center shrink-0"
-                    >
-                      {provider.catalog.monogram}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-token-base font-medium text-ink truncate">
-                        {provider.catalog.name}
-                      </p>
-                      <p className="text-token-xs text-muted truncate">{provider.model}</p>
+            {cloudProviders.map((provider) => {
+              const busy = activatingId === `${provider.catalog.job}:${provider.catalog.id}`;
+              return (
+                <div
+                  key={provider.catalog.id}
+                  className={`rubi-surface p-5 flex flex-col justify-between gap-4 ${
+                    provider.isActive ? 'border-accent' : ''
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => openSetupDialog(provider)}
+                    className="text-left"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <ProviderIcon providerId={provider.catalog.id} />
+                      <div className="min-w-0">
+                        <p className="text-token-base font-medium text-ink truncate">
+                          {provider.catalog.name}
+                        </p>
+                        <p className="text-token-xs text-muted truncate">{provider.model}</p>
+                      </div>
                     </div>
+                  </button>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline">
+                    <span className={`text-token-xs font-medium ${statusColorClass(provider.status)}`}>
+                      {provider.status}
+                    </span>
+                    {provider.isActive ? (
+                      <span className="h-control-sm px-3 inline-flex items-center gap-1.5 rounded-token-md border border-success text-success text-token-sm">
+                        <Check className="w-3.5 h-3.5" aria-hidden={true} />
+                        In use
+                      </span>
+                    ) : provider.hasKey || provider.isConnected ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleUseProvider(provider)}
+                        className="rubi-btn-primary h-control-sm px-4 text-token-sm"
+                      >
+                        Use
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openSetupDialog(provider)}
+                        className="rubi-btn-secondary h-control-sm px-3.5 text-token-sm"
+                      >
+                        Configure
+                      </button>
+                    )}
                   </div>
                 </div>
-
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline text-token-xs">
-                  <span className={`font-medium ${statusColorClass(provider.status)}`}>
-                    {provider.status}
-                  </span>
-                  <span className="text-muted">
-                    {provider.maskedKey ? provider.maskedKey : 'Configure'}
-                  </span>
-                </div>
-              </button>
-            ))}
+              );
+            })}
           </div>
         )}
 
         {/* On this computer list */}
         {mode === 'local' && (
-          <div className="space-y-3">
-            {localProviders.map((provider) => {
+          <div className="space-y-6">
+            <ModelLibrary job={job} onOverview={setOverview} />
+            {localProviders
+              .filter((provider) => provider.catalog.id !== 'library-stt' && provider.catalog.id !== 'library-llm')
+              .map((provider) => {
               const busy = activatingId === `${provider.catalog.job}:${provider.catalog.id}`;
               return (
                 <div
@@ -217,12 +280,7 @@ export function ModelsPage(): React.JSX.Element {
                   }`}
                 >
                   <div className="flex items-start gap-3.5 min-w-0">
-                    <span
-                      aria-hidden="true"
-                      className="h-10 w-10 rounded-token-md bg-surface-strong border border-hairline text-ink font-medium text-token-base inline-flex items-center justify-center shrink-0"
-                    >
-                      {provider.catalog.monogram}
-                    </span>
+                    <ProviderIcon providerId={provider.catalog.id} />
                     <div className="min-w-0 space-y-1">
                       <div className="flex items-center gap-3 flex-wrap">
                         <p className="text-token-base font-medium text-ink">{provider.catalog.name}</p>
@@ -275,12 +333,7 @@ export function ModelsPage(): React.JSX.Element {
               }`}
             >
               <div className="flex items-start gap-3.5 min-w-0">
-                <span
-                  aria-hidden="true"
-                  className="h-10 w-10 rounded-token-md bg-surface-strong border border-hairline text-accent inline-flex items-center justify-center shrink-0"
-                >
-                  <Globe className="w-4 h-4" aria-hidden={true} />
-                </span>
+                <ProviderIcon providerId={browserProvider.catalog.id} />
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-3 flex-wrap">
                     <p className="text-token-base font-medium text-ink">
@@ -331,6 +384,7 @@ export function ModelsPage(): React.JSX.Element {
         >
           <Tabs.List
             aria-label="Model jobs"
+            data-tour="models-tabs"
             className="flex items-center gap-2 border-b border-hairline"
           >
             <Tabs.Trigger
@@ -395,9 +449,20 @@ export function ModelsPage(): React.JSX.Element {
 
                   {selectedProvider.catalog.supportsCustomUrl && (
                     <div className="space-y-1.5">
-                      <label htmlFor="provider-url" className="text-token-sm text-ink block">
-                        Endpoint URL
-                      </label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="provider-url" className="text-token-sm text-ink">
+                          Endpoint URL
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => void handleDiscover()}
+                          disabled={discovering}
+                          className="text-token-xs text-accent hover:text-accent-strong inline-flex items-center gap-1"
+                        >
+                          <Search className="w-3 h-3" aria-hidden={true} />
+                          <span>{discovering ? 'Searching…' : 'Browse local models'}</span>
+                        </button>
+                      </div>
                       <input
                         id="provider-url"
                         type="url"
@@ -407,6 +472,28 @@ export function ModelsPage(): React.JSX.Element {
                         placeholder={selectedProvider.catalog.defaultBaseUrl}
                         className="rubi-input h-control-md w-full px-3 text-token-sm"
                       />
+                    </div>
+                  )}
+
+                  {discoveredModels.length > 0 && (
+                    <div className="space-y-1.5 p-3 rounded-token-md bg-surface-muted border border-hairline">
+                      <p className="text-token-xs text-ink font-medium">Installed models found:</p>
+                      <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-1">
+                        {discoveredModels.map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setModelInput(m)}
+                            className={`px-2.5 py-1 rounded text-token-xs transition-colors ${
+                              modelInput === m
+                                ? 'bg-accent text-on-primary font-medium'
+                                : 'bg-surface hover:bg-surface-strong text-ink border border-hairline'
+                            }`}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
 
@@ -459,31 +546,26 @@ export function ModelsPage(): React.JSX.Element {
                   </div>
 
                   <div className="space-y-1.5">
-                    <label htmlFor="provider-model" className="text-token-sm text-ink block">
-                      Model
-                    </label>
-                    {selectedProvider.catalog.supportsCustomUrl ? (
-                      <input
-                        id="provider-model"
-                        type="text"
-                        value={modelInput}
-                        onChange={(e) => setModelInput(e.target.value)}
-                        className="rubi-input h-control-md w-full px-3 text-token-sm"
-                      />
-                    ) : (
-                      <select
-                        id="provider-model"
-                        value={modelInput}
-                        onChange={(e) => setModelInput(e.target.value)}
-                        className="rubi-input h-control-md w-full px-3 text-token-sm"
-                      >
-                        {selectedProvider.catalog.models.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="provider-model" className="text-token-sm text-ink block">
+                        Model name
+                      </label>
+                      <span className="text-token-xs text-muted">Type any model name</span>
+                    </div>
+                    <input
+                      id="provider-model"
+                      type="text"
+                      list="provider-model-suggestions"
+                      value={modelInput}
+                      onChange={(e) => setModelInput(e.target.value)}
+                      placeholder={selectedProvider.catalog.defaultModel}
+                      className="rubi-input h-control-md w-full px-3 text-token-sm"
+                    />
+                    <datalist id="provider-model-suggestions">
+                      {Array.from(new Set([...selectedProvider.catalog.models, ...discoveredModels])).map((m) => (
+                        <option key={m} value={m} />
+                      ))}
+                    </datalist>
                   </div>
 
                   {dialogError && (

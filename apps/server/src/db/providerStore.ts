@@ -56,7 +56,7 @@ function getEnvDefaultUrl(entry: ProviderCatalogEntry): string | null {
   if (entry.id === 'local-stt') {
     return process.env.LOCAL_STT_URL || entry.defaultBaseUrl || null;
   }
-  if (entry.id === 'local-llm') {
+  if (entry.id === 'local-llm' || entry.id === 'library-llm') {
     return process.env.LOCAL_LLM_URL || entry.defaultBaseUrl || null;
   }
   if (entry.id === 'openai-compatible') {

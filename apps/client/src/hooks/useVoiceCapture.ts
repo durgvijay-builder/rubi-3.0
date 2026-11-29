@@ -95,12 +95,20 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
   const chunksRef = useRef<Blob[]>([]);
   const browserTranscriptRef = useRef<string>('');
   const browserConfidenceRef = useRef<number | null>(null);
+  const hadErrorRef = useRef<boolean>(false);
+  const userStoppedRef = useRef<boolean>(false);
+  const elapsedRef = useRef<number>(0);
   const onReadyRef = useRef(onTranscriptReady);
   onReadyRef.current = onTranscriptReady;
 
   useEffect(() => {
+    elapsedRef.current = elapsedSeconds;
+  }, [elapsedSeconds]);
+
+  useEffect(() => {
     if (phase !== 'listening') {
       setElapsedSeconds(0);
+      elapsedRef.current = 0;
       return;
     }
     const timer = window.setInterval(() => {
@@ -148,7 +156,7 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
       if (activeStt.catalog.mode === 'browser') {
         const Ctor = getSpeechRecognitionCtor();
         if (!Ctor) {
-          setError('Browser speech is not supported in this browser. Switch to a cloud model or type below.');
+          setError('Browser speech is not supported in this browser. Switch to a cloud model in Models or type below.');
           return;
         }
         const langMeta = LANGUAGE_OPTIONS.find((l) => l.id === language) ?? LANGUAGE_OPTIONS[2];
@@ -158,6 +166,8 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
         recognition.interimResults = true;
         browserTranscriptRef.current = '';
         browserConfidenceRef.current = null;
+        hadErrorRef.current = false;
+        userStoppedRef.current = false;
 
         recognition.onresult = (event) => {
           let combined = '';
@@ -181,10 +191,17 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
         };
 
         recognition.onerror = (event) => {
+          hadErrorRef.current = true;
           if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-            setError('Microphone permission was denied. Allow mic access or type below.');
+            setError(
+              'Microphone or speech service was blocked by the browser. If using Brave, Brave shields disable cloud speech recognition by default. Please allow access, configure a Cloud STT model (Groq/OpenAI/Deepgram) in Models, or type below.'
+            );
+          } else if (event.error === 'network') {
+            setError(
+              'Browser speech recognition service is unreachable. Configure a Cloud STT model (e.g. Groq) in Models or type below.'
+            );
           } else if (event.error === 'no-speech') {
-            setError('No speech detected. Try again.');
+            setError('No speech detected. Please speak into your microphone and try again.');
           } else if (event.error !== 'aborted') {
             setError(`Speech recognition error: ${event.error}`);
           }
@@ -193,9 +210,16 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
 
         recognition.onend = () => {
           recognitionRef.current = null;
+          // If an error already occurred, do not overwrite the specific error message
+          if (hadErrorRef.current) {
+            setPhase('ready');
+            return;
+          }
           const finalText = browserTranscriptRef.current.trim();
           if (!finalText) {
-            setError('No speech detected. Try again.');
+            if (!userStoppedRef.current && elapsedRef.current >= 1) {
+              setError('No speech detected. Try again.');
+            }
             setPhase('ready');
             return;
           }
@@ -210,6 +234,7 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
         try {
           recognition.start();
         } catch (err) {
+          hadErrorRef.current = true;
           setError((err as Error).message);
           setPhase('ready');
         }
@@ -291,6 +316,7 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
   );
 
   const stopListening = useCallback(() => {
+    userStoppedRef.current = true;
     if (recognitionRef.current) {
       recognitionRef.current.stop();
       return;

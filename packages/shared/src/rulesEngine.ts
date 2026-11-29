@@ -299,6 +299,28 @@ export function validateBatchDependencies(
   return detectDependencyCycle(edges);
 }
 
+function splitHinglishClauses(text: string): string[] {
+  const primarySentences = text
+    .split(/(?:[.!?;\n]+)/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 2);
+
+  const result: string[] = [];
+  for (const sentence of primarySentences) {
+    const multiTaskSplits = sentence
+      .split(/(?:,\s*(?:aur|and|also)\s+|\b(?:aur|and|also)\s+(?=[a-z0-9\s]+(?:add\s+karo|add\s+kar\s+do|bhi\s+add|banana\s+hai|karna\s+hai)))/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 2);
+
+    if (multiTaskSplits.length > 1) {
+      result.push(...multiTaskSplits);
+    } else {
+      result.push(sentence);
+    }
+  }
+  return result;
+}
+
 /**
  * Deterministic built-in Rules engine for English, Hindi, and Hinglish task understanding.
  * Works 100% offline with zero API keys.
@@ -319,10 +341,7 @@ export function extractProposedChangesWithRules(
     };
   }
 
-  const clauses = trimmed
-    .split(/(?:[.!?]+|\n+)/)
-    .map((c) => c.trim())
-    .filter((c) => c.length > 2);
+  const clauses = splitHinglishClauses(trimmed);
 
   const changes: ProposedChange[] = [];
   let seq = 1;

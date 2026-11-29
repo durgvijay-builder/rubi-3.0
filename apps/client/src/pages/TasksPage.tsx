@@ -27,8 +27,6 @@ const PRIORITIES: Array<{ id: TaskPriority; label: string }> = [
   { id: 'urgent', label: 'Urgent' }
 ];
 
-const TIME_SLOTS = ['Morning', 'Afternoon', 'Evening', 'Night'];
-
 function toLocalDateTimeInput(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
@@ -63,7 +61,6 @@ interface TaskFormState {
   description: string;
   priority: TaskPriority;
   effortMinutes: number;
-  timeSlot: string;
   deadlineLocal: string;
   reminderOffsetMinutes: string;
   subtasks: Array<{ title: string; done: boolean }>;
@@ -76,7 +73,6 @@ function emptyFormState(): TaskFormState {
     description: '',
     priority: 'medium',
     effortMinutes: 30,
-    timeSlot: 'Evening',
     deadlineLocal: '',
     reminderOffsetMinutes: '30',
     subtasks: [],
@@ -90,7 +86,6 @@ function taskToFormState(task: TaskDto): TaskFormState {
     description: task.description ?? '',
     priority: task.priority,
     effortMinutes: task.effortMinutes,
-    timeSlot: task.timeSlot ?? 'Evening',
     deadlineLocal: toLocalDateTimeInput(task.deadline ?? task.scheduledFor),
     reminderOffsetMinutes:
       task.reminderOffsetMinutes != null ? String(task.reminderOffsetMinutes) : '',
@@ -166,7 +161,7 @@ export function TasksPage(): React.JSX.Element {
       status: editingTask?.status ?? 'todo',
       priority: form.priority,
       effortMinutes: Math.max(5, Number(form.effortMinutes) || 30),
-      timeSlot: form.timeSlot || null,
+      timeSlot: null,
       scheduledFor: deadlineIso,
       deadline: deadlineIso,
       reminderOffsetMinutes: Number.isFinite(offset) ? offset : null,
@@ -242,7 +237,7 @@ export function TasksPage(): React.JSX.Element {
     <div className="space-y-6 flex-1 flex flex-col">
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
+        <div className="space-y-1" data-tour="tasks-header">
           <h1 className="text-token-2xl sm:text-token-3xl text-ink">Tasks</h1>
           <div className="flex items-center gap-4 text-token-sm text-muted tabular-nums">
             <span>Total tasks: {activeTodo.length}</span>
@@ -252,6 +247,7 @@ export function TasksPage(): React.JSX.Element {
 
         <button
           type="button"
+          data-tour="tasks-add"
           onClick={openAddDialog}
           className="rubi-btn-primary h-control-md px-4 inline-flex items-center gap-2 text-token-sm self-start sm:self-auto"
         >
@@ -261,7 +257,10 @@ export function TasksPage(): React.JSX.Element {
       </div>
 
       {/* Filter & Search Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-hairline pb-4">
+      <div
+        data-tour="tasks-filters"
+        className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-hairline pb-4"
+      >
         <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Task filters">
           {FILTERS.map((f) => {
             const active = filter === f.id;
@@ -317,6 +316,7 @@ export function TasksPage(): React.JSX.Element {
       </div>
 
       {/* Tasks List */}
+      <div data-tour="tasks-list">
       <DataRegion
         state={state}
         emptyMedia={
@@ -389,7 +389,6 @@ export function TasksPage(): React.JSX.Element {
                         <Clock className="w-3.5 h-3.5" aria-hidden={true} />
                         {formatDurationMinutes(task.effortMinutes)}
                       </span>
-                      {task.timeSlot && <span>{task.timeSlot}</span>}
                       {task.deadline && <span>{formatDeadline(task.deadline)}</span>}
                       {task.reminders.some((r) => !r.dismissed) && (
                         <span className="inline-flex items-center gap-1 text-accent">
@@ -418,6 +417,7 @@ export function TasksPage(): React.JSX.Element {
           })}
         </div>
       </DataRegion>
+      </div>
 
       {/* Manual Add Task Dialog */}
       <Dialog.Root open={addOpen} onOpenChange={setAddOpen}>
@@ -452,11 +452,11 @@ export function TasksPage(): React.JSX.Element {
         </Dialog.Portal>
       </Dialog.Root>
 
-      {/* Edit Task Sheet */}
+      {/* Edit Task Dialog (Centered Modal) */}
       <Dialog.Root open={Boolean(editingTask)} onOpenChange={(open) => !open && setEditingTask(null)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 bg-ink/30 backdrop-blur-[1px] z-40" />
-          <Dialog.Content className="fixed right-0 top-0 bottom-0 w-full max-w-md bg-surface border-l border-hairline p-6 overflow-y-auto z-50 space-y-5 shadow-lift">
+          <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] overflow-y-auto rubi-surface p-6 z-50 space-y-5">
             <div className="flex items-center justify-between gap-4">
               <Dialog.Title className="text-token-lg text-ink">Edit</Dialog.Title>
               <Dialog.Close asChild>
@@ -579,21 +579,16 @@ function TaskFormFields({
 
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
-          <label htmlFor="task-slot" className="text-token-sm text-ink block">
-            Time slot
+          <label htmlFor="task-deadline" className="text-token-sm text-ink block">
+            Deadline
           </label>
-          <select
-            id="task-slot"
-            value={form.timeSlot}
-            onChange={(e) => setForm((p) => ({ ...p, timeSlot: e.target.value }))}
+          <input
+            id="task-deadline"
+            type="datetime-local"
+            value={form.deadlineLocal}
+            onChange={(e) => setForm((p) => ({ ...p, deadlineLocal: e.target.value }))}
             className="rubi-input h-control-md w-full px-3 text-token-sm"
-          >
-            {TIME_SLOTS.map((slot) => (
-              <option key={slot} value={slot}>
-                {slot}
-              </option>
-            ))}
-          </select>
+          />
         </div>
 
         <div className="space-y-1.5">
@@ -610,19 +605,6 @@ function TaskFormFields({
             className="rubi-input h-control-md w-full px-3 text-token-sm tabular-nums"
           />
         </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <label htmlFor="task-deadline" className="text-token-sm text-ink block">
-          Deadline
-        </label>
-        <input
-          id="task-deadline"
-          type="datetime-local"
-          value={form.deadlineLocal}
-          onChange={(e) => setForm((p) => ({ ...p, deadlineLocal: e.target.value }))}
-          className="rubi-input h-control-md w-full px-3 text-token-sm"
-        />
       </div>
 
       {/* Subtasks */}

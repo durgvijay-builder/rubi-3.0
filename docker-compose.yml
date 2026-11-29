@@ -26,13 +26,35 @@ services:
         condition: service_healthy
     ports:
       - "3000:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - rubi_models:/app/data/models
     environment:
       NODE_ENV: production
       PORT: 3000
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Kolkata}
       DATABASE_URL: ${DATABASE_URL:-postgresql://rubi:rubi_postgres_pass@db:5432/rubi_db?schema=public}
+      RUBI_MODELS_DIR: /app/data/models
+      # Optional. Empty means "not set". Keys can also be saved from the Models page.
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+      GNANI_API_KEY: ${GNANI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      CUSTOM_OPENAI_BASE_URL: ${CUSTOM_OPENAI_BASE_URL:-}
+      CUSTOM_OPENAI_API_KEY: ${CUSTOM_OPENAI_API_KEY:-}
+      # Host services. Docker does not start Ollama or a speech server.
       LOCAL_STT_URL: ${LOCAL_STT_URL:-http://host.docker.internal:8000/v1/audio/transcriptions}
+      LOCAL_STT_MODEL: ${LOCAL_STT_MODEL:-whisper-large-v3-turbo}
       LOCAL_LLM_URL: ${LOCAL_LLM_URL:-http://host.docker.internal:11434/v1/chat/completions}
+      LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-llama3.2}
+      SPEAKOFLOW_MODELS_DIR: ${SPEAKOFLOW_MODELS_DIR:-}
 
 volumes:
   rubi_pgdata:
+  rubi_models:

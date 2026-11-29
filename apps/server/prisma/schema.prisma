@@ -105,7 +105,7 @@ model UndoSnapshot {
 
 model UserSettings {
   id                           Int      @id @default(1)
-  theme                        String   @default("system") // light | dark | system
+  theme                        String   @default("light") // light | dark | system
   language                     String   @default("hinglish") // english | hindi | hinglish
   timezone                     String   @default("Asia/Kolkata")
   defaultReminderOffsetMinutes Int      @default(30)

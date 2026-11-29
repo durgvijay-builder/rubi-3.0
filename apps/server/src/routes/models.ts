@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { findCatalogEntry, MISSING_KEY_MESSAGE } from '@rubi/shared';
+import { findCatalogEntry, findLibraryModel, LIBRARY_PROVIDER_ID, MISSING_KEY_MESSAGE } from '@rubi/shared';
 import { type ProviderStore } from '../db/providerStore.js';
 import { type TaskRepository } from '../db/repository.js';
+import { type ModelLibrary } from '../services/modelLibraryService.js';
 import { testProviderConnection, transcribeAudioWithProvider } from '../services/sttService.js';
 
 const ConnectSchema = z.object({
@@ -28,7 +29,8 @@ const TranscribeSchema = z.object({
 
 export function createModelsRouter(
   providerStore: ProviderStore,
-  taskRepo: TaskRepository
+  taskRepo: TaskRepository,
+  modelLibrary?: ModelLibrary
 ): Router {
   const router = Router();
 
@@ -39,6 +41,68 @@ export function createModelsRouter(
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
+  });
+
+  router.get('/models/discover', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const apiKey = typeof req.query.apiKey === 'string' ? req.query.apiKey.trim() : '';
+    if (!rawUrl) {
+      res.status(400).json({ error: 'URL parameter is required' });
+      return;
+    }
+
+    const cleanUrl = rawUrl.replace(/\/+$/, '');
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    const candidates = [
+      cleanUrl.endsWith('/models') ? cleanUrl : `${cleanUrl}/models`,
+      cleanUrl.endsWith('/v1') ? `${cleanUrl}/models` : `${cleanUrl}/v1/models`,
+      `${cleanUrl.replace(/\/v1.*$/, '')}/api/tags` // Ollama native
+    ];
+
+    const discovered = new Set<string>();
+    let lastError = '';
+
+    for (const endpoint of candidates) {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 4000);
+        const response = await fetch(endpoint, { method: 'GET', headers, signal: controller.signal });
+        clearTimeout(timeout);
+        if (response.ok) {
+          const data = (await response.json()) as {
+            data?: Array<{ id?: string }>;
+            models?: Array<{ name?: string; model?: string; id?: string }>;
+          };
+          if (Array.isArray(data.data)) {
+            for (const item of data.data) {
+              if (item.id) discovered.add(item.id);
+            }
+          }
+          if (Array.isArray(data.models)) {
+            for (const item of data.models) {
+              const name = item.name || item.model || item.id;
+              if (name) discovered.add(name);
+            }
+          }
+          if (discovered.size > 0) break;
+        }
+      } catch (err) {
+        lastError = (err as Error).message;
+      }
+    }
+
+    if (discovered.size === 0) {
+      res.status(404).json({
+        ok: false,
+        error: `Could not discover models from ${cleanUrl}. Ensure the local model server (Ollama, LM Studio, etc.) is running.`,
+        details: lastError
+      });
+      return;
+    }
+
+    res.json({ ok: true, models: Array.from(discovered).sort() });
   });
 
   router.post('/models/connect', async (req, res) => {
@@ -136,6 +200,123 @@ export function createModelsRouter(
     res.json({ ok: true, provider: saved, overview });
   });
 
+  router.get('/models/library', async (_req, res) => {
+    if (!modelLibrary) {
+      res.json({ models: [] });
+      return;
+    }
+    try {
+      const models = await libraryViews(providerStore, modelLibrary);
+      res.json({ models });
+    } catch (err) {
+      res.status(500).json({ error: (err as Error).message });
+    }
+  });
+
+  router.post('/models/library/download', async (req, res) => {
+    if (!modelLibrary) {
+      res.status(503).json({ error: 'Model library is not available.' });
+      return;
+    }
+    const id = typeof req.body?.id === 'string' ? req.body.id : '';
+    if (!findLibraryModel(id)) {
+      res.status(404).json({ error: 'Model not found' });
+      return;
+    }
+    try {
+      modelLibrary.startDownload(id);
+      const models = await libraryViews(providerStore, modelLibrary);
+      res.status(202).json({ ok: true, models });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  router.post('/models/library/cancel', async (req, res) => {
+    if (!modelLibrary) {
+      res.status(503).json({ error: 'Model library is not available.' });
+      return;
+    }
+    const id = typeof req.body?.id === 'string' ? req.body.id : '';
+    modelLibrary.cancelDownload(id);
+    const models = await libraryViews(providerStore, modelLibrary);
+    res.json({ ok: true, models });
+  });
+
+  router.post('/models/library/remove', async (req, res) => {
+    if (!modelLibrary) {
+      res.status(503).json({ error: 'Model library is not available.' });
+      return;
+    }
+    const id = typeof req.body?.id === 'string' ? req.body.id : '';
+    try {
+      await modelLibrary.removeDownload(id);
+      const overview = await providerStore.getOverview();
+      const models = await libraryViews(providerStore, modelLibrary);
+      res.json({ ok: true, models, overview });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  router.post('/models/library/use', async (req, res) => {
+    if (!modelLibrary) {
+      res.status(503).json({ error: 'Model library is not available.' });
+      return;
+    }
+    const id = typeof req.body?.id === 'string' ? req.body.id : '';
+    const entry = findLibraryModel(id);
+    if (!entry) {
+      res.status(404).json({ error: 'Model not found' });
+      return;
+    }
+
+    try {
+      const filePath = await modelLibrary.fileFor(entry);
+      if (!filePath) {
+        res.status(400).json({ error: 'Download the model first.' });
+        return;
+      }
+
+      let notice: string | null = null;
+      if (entry.job === 'llm') {
+        const running = await modelLibrary.prepareDecisionRuntime(entry, filePath);
+        if (!running) {
+          res.status(400).json({
+            error:
+              'The model is saved on this computer. Install Ollama and click Use again so R.U.B.I. can run it for task understanding.'
+          });
+          return;
+        }
+        notice = 'Ollama is loading this model. The first task may use Rules until that finishes.';
+      }
+
+      await modelLibrary.select(id);
+
+      await providerStore.saveConfig({
+        job: entry.job,
+        providerId: LIBRARY_PROVIDER_ID[entry.job],
+        model: entry.name,
+        baseUrl:
+          entry.job === 'llm' ? 'http://127.0.0.1:11434/v1/chat/completions' : null,
+        isActive: true,
+        isConnected: true,
+        lastError: null
+      });
+
+      if (entry.job === 'stt') {
+        notice =
+          'Saved and selected. Live transcription for this downloaded speech model is not available in R.U.B.I. yet. Browser speech and cloud models still transcribe.';
+      }
+
+      const overview = await providerStore.getOverview();
+      const models = await libraryViews(providerStore, modelLibrary);
+      res.json({ ok: true, overview, models, notice });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
   router.post('/voice/transcribe', async (req, res) => {
     const parsed = TranscribeSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -189,4 +370,13 @@ export function createModelsRouter(
   });
 
   return router;
+}
+
+async function libraryViews(providerStore: ProviderStore, modelLibrary: ModelLibrary) {
+  const overview = await providerStore.getOverview();
+  const [sttId, llmId] = await Promise.all([modelLibrary.selectedId('stt'), modelLibrary.selectedId('llm')]);
+  return modelLibrary.list({
+    stt: overview.activeStt?.catalog.id === LIBRARY_PROVIDER_ID.stt ? sttId : null,
+    llm: overview.activeLlm?.catalog.id === LIBRARY_PROVIDER_ID.llm ? llmId : null
+  });
 }

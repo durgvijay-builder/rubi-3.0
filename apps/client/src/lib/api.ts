@@ -4,6 +4,7 @@ import {
   type DashboardSummaryDto,
   type DictionaryEntryDto,
   type LanguagePreference,
+  type LibraryModelView,
   type ModelsOverviewDto,
   type ProposedChange,
   type ProviderJob,
@@ -83,6 +84,13 @@ export async function fetchModels(): Promise<ModelsOverviewDto> {
   return requestJson<ModelsOverviewDto>('/api/models');
 }
 
+export async function discoverModels(url: string, apiKey?: string): Promise<string[]> {
+  const search = new URLSearchParams({ url });
+  if (apiKey) search.set('apiKey', apiKey);
+  const data = await requestJson<{ ok: boolean; models: string[] }>(`/api/models/discover?${search.toString()}`);
+  return data.models;
+}
+
 export async function connectProvider(input: {
   job: ProviderJob;
   providerId: string;
@@ -105,6 +113,38 @@ export async function useProvider(input: {
   return requestJson('/api/models/use', {
     method: 'POST',
     body: JSON.stringify(input)
+  });
+}
+
+export async function fetchModelLibrary(): Promise<LibraryModelView[]> {
+  const data = await requestJson<{ models: LibraryModelView[] }>('/api/models/library');
+  return data.models;
+}
+
+export async function downloadLibraryModel(
+  id: string
+): Promise<{ models: LibraryModelView[] }> {
+  return requestJson('/api/models/library/download', {
+    method: 'POST',
+    body: JSON.stringify({ id })
+  });
+}
+
+export async function cancelLibraryDownload(id: string): Promise<{ models: LibraryModelView[] }> {
+  return requestJson('/api/models/library/cancel', {
+    method: 'POST',
+    body: JSON.stringify({ id })
+  });
+}
+
+export async function useLibraryModel(id: string): Promise<{
+  overview: ModelsOverviewDto;
+  models: LibraryModelView[];
+  notice?: string | null;
+}> {
+  return requestJson('/api/models/library/use', {
+    method: 'POST',
+    body: JSON.stringify({ id })
   });
 }
 

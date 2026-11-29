@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectDependencyCycle,
+  libraryModelsFor,
   MISSING_KEY_MESSAGE,
+  recommendedLibraryModels,
   resolveHinglishDateTime,
   roundToNearest15Minutes,
   routeVoiceIntent
@@ -34,6 +36,20 @@ describe('@rubi/shared ported domain logic', () => {
     expect(routeVoiceIntent('Physics lab report ko Friday sham 5 baje shift kar do')).toBe('reschedule');
     expect(routeVoiceIntent('Maths quiz ko delete kar do')).toBe('delete');
     expect(routeVoiceIntent('OS reading mark done')).toBe('command_done');
+  });
+
+  it('offers three recommended speech models and three decision models', () => {
+    expect(recommendedLibraryModels(libraryModelsFor('stt'), 3).map((model) => model.name)).toEqual([
+      'Parakeet Unified EN 0.6B',
+      'Nemotron Streaming 3.5',
+      'Canary 180M Flash'
+    ]);
+    expect(recommendedLibraryModels(libraryModelsFor('llm'), 3).map((model) => model.id)).toEqual([
+      'speakoflow-mini',
+      'gemma-3-1b',
+      'gemma-4-e2b'
+    ]);
+    expect(libraryModelsFor('stt').length).toBeGreaterThan(20);
   });
 
   it('detects dependency cycles cleanly', () => {

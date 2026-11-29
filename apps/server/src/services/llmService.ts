@@ -1,7 +1,9 @@
 import {
   extractProposedChangesWithRules,
   findBestMatchingTask,
+  LIBRARY_MODELS,
   MISSING_KEY_MESSAGE,
+  ollamaModelName,
   ProposedChangeSchema,
   roundToNearest15Minutes,
   type ProposedChange,
@@ -140,7 +142,7 @@ export async function understandWithLlmProvider(
     return extractWithMockLlm(params.cleanedTranscript, params.existingTasks);
   }
 
-  const isLocal = params.providerId === 'local-llm';
+  const isLocal = params.providerId === 'local-llm' || params.providerId === 'library-llm';
   if (!isLocal && !params.apiKey?.trim()) {
     const err = new Error(MISSING_KEY_MESSAGE) as Error & { code?: string };
     err.code = 'MISSING_KEY';
@@ -207,12 +209,20 @@ export async function understandWithLlmProvider(
       if (params.apiKey?.trim()) {
         headers.Authorization = `Bearer ${params.apiKey.trim()}`;
       }
+      const chatModel =
+        params.providerId === 'library-llm'
+          ? ollamaModelName(
+              LIBRARY_MODELS.find(
+                (entry) => entry.job === 'llm' && (entry.name === params.model || entry.id === params.model)
+              )?.id || params.model
+            )
+          : params.model;
       const res = await fetch(endpoint, {
         method: 'POST',
         signal: controller.signal,
         headers,
         body: JSON.stringify({
-          model: params.model,
+          model: chatModel,
           temperature: 0.1,
           messages: [
             { role: 'system', content: systemPrompt },

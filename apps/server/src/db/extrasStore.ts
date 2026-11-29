@@ -18,7 +18,7 @@ export interface ExtrasStore {
 }
 
 const DEFAULT_SETTINGS: UserSettingsDto = {
-  theme: 'system',
+  theme: 'light',
   language: 'hinglish',
   timezone: process.env.DEFAULT_TIMEZONE || 'Asia/Kolkata',
   defaultReminderOffsetMinutes: 30,
