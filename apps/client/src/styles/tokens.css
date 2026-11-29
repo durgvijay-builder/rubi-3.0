@@ -1,5 +1,6 @@
 :root,
 html[data-theme='light'] {
+  /* Colour tokens */
   --canvas: #f3f6f6;
   --canvas-soft: #eaeff0;
   --surface: #ffffff;
@@ -18,6 +19,7 @@ html[data-theme='light'] {
   --error: #c9372c;
   --warning: #b45309;
 
+  /* Typography tokens */
   --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
   --font-serif: 'Instrument Serif', Georgia, serif;
 
@@ -25,9 +27,44 @@ html[data-theme='light'] {
   --weight-medium: 520;
   --weight-body: 400;
 
+  /* Type size scale (ratio ~1.15 - 1.2) */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.3125rem;
+  --text-2xl: 1.5625rem;
+  --text-3xl: 1.875rem;
+  --text-banner: 2.75rem;
+
+  /* Spacing & layout size tokens */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+
+  --sidebar-width: 15rem;
+  --content-max-width: 73.75rem;
+  --control-sm: 2.25rem;
+  --control-md: 2.5rem;
+  --control-lg: 3rem;
+
+  /* Radius tokens */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-sheet: 1.125rem;
+  --radius-pill: 9999px;
+
+  /* Elevation tokens */
   --shadow-card: 0 1px 2px rgba(13, 24, 28, 0.035);
   --shadow-hover: 0 8px 24px -14px rgba(13, 24, 28, 0.18);
 
+  /* Motion tokens */
   --ease-quart: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-cubic: cubic-bezier(0.25, 1, 0.5, 1);
@@ -36,11 +73,6 @@ html[data-theme='light'] {
   --dur-page: 180ms;
   --dur-dialog: 220ms;
   --dur-enter: 380ms;
-
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-sheet: 18px;
 }
 
 html[data-theme='dark'] {

@@ -1,8 +1,17 @@
 import { createApp } from './app.js';
+import { createTaskRepository } from './db/repository.js';
 
-const port = Number(process.env.PORT || 3000);
-const app = createApp();
+async function bootstrap(): Promise<void> {
+  const port = Number(process.env.PORT || 3000);
+  const taskRepo = await createTaskRepository();
+  const app = createApp({ taskRepo });
 
-app.listen(port, '0.0.0.0', () => {
-  console.log(`[R.U.B.I. 3.0] Server running on http://localhost:${port}`);
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`[R.U.B.I. 3.0] Server running on http://localhost:${port}`);
+  });
+}
+
+bootstrap().catch((err) => {
+  console.error('[R.U.B.I. 3.0] Fatal startup error:', err);
+  process.exit(1);
 });

@@ -12,7 +12,7 @@
     color: var(--body);
     font-family: var(--font-sans);
     font-weight: var(--weight-body);
-    font-size: 15px;
+    font-size: var(--text-base);
     line-height: 1.5;
     margin: 0;
     -webkit-font-smoothing: antialiased;

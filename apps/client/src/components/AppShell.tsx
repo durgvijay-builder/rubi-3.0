@@ -152,7 +152,7 @@ export function AppShell({ route, onNavigate, children }: AppShellProps): React.
       )}
 
       {/* Desktop Left Sidebar on canvas-soft */}
-      <aside className="hidden lg:flex lg:w-60 lg:shrink-0 flex-col justify-between p-4 sticky top-0 h-dvh">
+      <aside className="hidden lg:flex lg:w-sidebar lg:shrink-0 flex-col justify-between p-token-4 sticky top-0 h-dvh">
         <div className="space-y-6">
           <a
             href="/"
@@ -223,8 +223,8 @@ export function AppShell({ route, onNavigate, children }: AppShellProps): React.
 
       {/* Floating Content Sheet on canvas */}
       <div className="flex-1 min-w-0 p-2 sm:p-3 lg:p-4 flex flex-col">
-        <main className="flex-1 bg-canvas border border-hairline rounded-2xl shadow-card flex flex-col">
-          <div className="w-full max-w-[1180px] mx-auto px-5 sm:px-8 lg:px-10 py-6 sm:py-8 lg:py-10 flex-1 flex flex-col">
+        <main className="flex-1 bg-canvas border border-hairline rounded-token-sheet shadow-card flex flex-col">
+          <div className="w-full max-w-content mx-auto px-5 sm:px-8 lg:px-10 py-6 sm:py-8 lg:py-10 flex-1 flex flex-col">
             {children}
           </div>
         </main>

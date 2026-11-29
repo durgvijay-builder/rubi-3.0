@@ -1,0 +1,114 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Task {
+  id                    String           @id @default(cuid())
+  title                 String
+  description           String?
+  status                String           @default("todo") // todo | done | cancelled
+  priority              String           @default("medium") // low | medium | high | urgent
+  effortMinutes         Int              @default(30)
+  timeSlot              String?          // Morning | Afternoon | Evening | Night
+  scheduledFor          DateTime?
+  deadline              DateTime?
+  reminderOffsetMinutes Int?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  subtasks              Subtask[]
+  reminders             Reminder[]
+  dependencies          TaskDependency[] @relation("TaskDependsOn")
+  dependedBy            TaskDependency[] @relation("TaskDependedBy")
+}
+
+model Subtask {
+  id       String  @id @default(cuid())
+  taskId   String
+  title    String
+  done     Boolean @default(false)
+  position Int     @default(0)
+
+  task     Task    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+}
+
+model TaskDependency {
+  id          String @id @default(cuid())
+  taskId      String
+  dependsOnId String
+
+  task        Task   @relation("TaskDependsOn", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn   Task   @relation("TaskDependedBy", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnId])
+}
+
+model Reminder {
+  id        String   @id @default(cuid())
+  taskId    String
+  remindAt  DateTime
+  message   String
+  fired     Boolean  @default(false)
+  dismissed Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+}
+
+model ProviderConfig {
+  id           String    @id @default(cuid())
+  job          String    // stt | llm
+  providerId   String
+  mode         String    // cloud | local | browser
+  apiKey       String?
+  baseUrl      String?
+  model        String?
+  language     String    @default("hinglish")
+  isActive     Boolean   @default(false)
+  isConnected  Boolean   @default(false)
+  lastTestedAt DateTime?
+  lastError    String?
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([job, providerId])
+}
+
+model DictionaryEntry {
+  id          String   @id @default(cuid())
+  spoken      String   @unique
+  replacement String
+  createdAt   DateTime @default(now())
+}
+
+model ActivityLog {
+  id          String   @id @default(cuid())
+  type        String   // voice_capture | batch_approve | batch_undo | task_create | task_update | task_delete | model_connect
+  summary     String
+  transcript  String?
+  payloadJson String?
+  createdAt   DateTime @default(now())
+}
+
+model UndoSnapshot {
+  id           String   @id @default(cuid())
+  summary      String
+  snapshotJson String
+  expiresAt    DateTime
+  used         Boolean  @default(false)
+  createdAt    DateTime @default(now())
+}
+
+model UserSettings {
+  id                           Int      @id @default(1)
+  theme                        String   @default("system") // light | dark | system
+  language                     String   @default("hinglish") // english | hindi | hinglish
+  timezone                     String   @default("Asia/Kolkata")
+  defaultReminderOffsetMinutes Int      @default(30)
+  tourCompleted                Boolean  @default(false)
+  updatedAt                    DateTime @updatedAt
+}
