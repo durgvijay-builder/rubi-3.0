@@ -4,6 +4,7 @@ import {
   cleanTitle,
   extractProposedChangesWithRules,
   groundProposedChanges,
+  limitEffortToSpokenWords,
   matchTask,
   preferRulesTasks,
   resolveHinglishDateTime,
@@ -572,6 +573,9 @@ describe('Phase 1 parser correctness', () => {
     expect(cleanTitle('Aaj shaam 6 baje gym jaana hai')).toBe('Gym');
     expect(cleanTitle('Add call mom at 9 pm')).toBe('Call mom');
     expect(cleanTitle('Somvar ko physics notes banana hai')).toBe('Physics notes');
+    expect(cleanTitle('physics revision add kar dena, kal shaam 7 baje ke liye 1 ghante ka task hai')).toBe(
+      'Physics revision'
+    );
 
     const groceries = extractProposedChangesWithRules(
       'Add buy groceries tomorrow at 6 pm for 30 minutes',
@@ -611,6 +615,39 @@ describe('Phase 1 parser correctness', () => {
     expect(ist(doctor?.scheduledFor)).toContain('11:00');
 
     expect(extractProposedChangesWithRules('cancel karo', [], REF).changes).toHaveLength(0);
+  });
+
+  it('reads Devanagari physics revision as a short English title with 1 hour effort', () => {
+    const cleaned = cleanTranscript(
+      'फिजिक्स रिवीजन ऐड कर दो, कल शाम सात बजे के लिए एक घंटे का टैक्स है।'
+    );
+    const { changes } = extractProposedChangesWithRules(cleaned, [], REF);
+    const limited = limitEffortToSpokenWords(changes, cleaned);
+    expect(limited[0]?.title.toLowerCase()).toBe('physics revision');
+    expect(limited[0]?.effortMinutes).toBe(60);
+    expect(ist(limited[0]?.scheduledFor)).toContain('19:00');
+  });
+
+  it('recovers demo Nemotron physics 8 am line to tomorrow morning', () => {
+    const cleaned = cleanTranscript('आई वांट टू स्टडी फिजिक्स टुमॉरो एट एट एम');
+    const { changes } = extractProposedChangesWithRules(cleaned, [], REF);
+    expect(changes[0]?.title.toLowerCase()).toMatch(/physics/);
+    // REF is 1 Dec 09:00 IST → tomorrow = 2 Dec
+    expect(ist(changes[0]?.scheduledFor)).toContain('02 Dec');
+    expect(ist(changes[0]?.scheduledFor)).toContain('08:00');
+  });
+
+  it('keeps Rules schedule when preferRulesTasks merges a wrong LLM clock', () => {
+    const cleaned = cleanTranscript('I want to study physics tomorrow at 7 pm');
+    const rules = extractProposedChangesWithRules(cleaned, [], REF).changes;
+    const badLlm = rules.map((card) => ({
+      ...card,
+      id: 'llm-bad',
+      scheduledFor: '2026-12-04T11:30:00.000Z'
+    }));
+    const merged = preferRulesTasks(rules, badLlm, cleaned);
+    expect(ist(merged[0]?.scheduledFor)).toContain('02 Dec');
+    expect(ist(merged[0]?.scheduledFor)).toContain('19:00');
   });
 
   it('keeps the deadline on reschedule and warns when start is after it', () => {

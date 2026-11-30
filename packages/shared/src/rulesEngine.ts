@@ -502,7 +502,7 @@ export function cleanTitle(raw: string): string {
     );
 
   const beforeAction = candidate.match(
-    /^(.+?)\s+(?:bhi\s+)?(?:add\s+karo|add\s+kar\s+do|add\s+karna|add\s+please|create\s+karo|banana\s+hai|karna\s+hai|submit\s+karna\s+hai)/i
+    /^(.+?)\s+(?:bhi\s+)?(?:add\s+karo|add\s+kar\s+do|add\s+kar\s+dena|add\s+karna|add\s+please|create\s+karo|banana\s+hai|karna\s+hai|submit\s+karna\s+hai)/i
   );
   if (beforeAction) candidate = beforeAction[1] ?? candidate;
   else {
@@ -525,12 +525,14 @@ export function cleanTitle(raw: string): string {
     )
     .replace(/\bfor\s+\d+\s+(hour|hours|minutes)\b/gi, ' ')
     .replace(/\b(ek|do)\s+ghante\s+ka\s+kaam\b/gi, ' ')
+    .replace(/\b\d+\s+ghante\s+ka\s+(?:task|kaam)\b/gi, ' ')
     .replace(
       /\b(submit\s+)?(karna|karni|jaana|jana|banana|likhna|padhna|lena|dena|milna|bhejna)\s*(hai|h|hain|chahiye)?\s*$/i,
       ''
     )
-    .replace(/\b(add karo|add kar do)\b/gi, ' ')
+    .replace(/\b(add karo|add kar do|add kar dena)\b/gi, ' ')
     .replace(/\bko\b/gi, ' ')
+    .replace(/\b(?:ke\s+liye|ke)\b/gi, ' ')
     .replace(/\s+(at|on|by|pe|par|tak|for)$/i, '')
     .replace(/\b(um+|uh+|uhh+|hmm+|err+|like|matlab|yaar|you know|please|bhi)\b/gi, ' ')
     .replace(/\s+/g, ' ')
@@ -1269,17 +1271,20 @@ export function groundProposedChanges(
 
 export function limitEffortToSpokenWords(changes: ProposedChange[], transcript: string): ProposedChange[] {
   const clauses = splitHinglishClauses(transcript);
+  const transcriptEffort = extractEffortMinutes(transcript);
   return changes.map((change) => {
     if (change.action === 'delete') return change;
-    const title = change.title.toLowerCase();
+    const titleWords = change.title
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter((word) => word.length > 2);
     const clause = clauses.find((item) => {
       const lower = item.toLowerCase();
-      return lower.includes(title) || title.split(/\s+/).every((word) => word.length > 2 && lower.includes(word));
+      if (titleWords.length === 0) return false;
+      return titleWords.every((word) => lower.includes(word));
     });
-    if (!clause) {
-      return change.action === 'add' ? { ...change, effortMinutes: null } : change;
-    }
-    const spoken = extractEffortMinutes(clause);
+    const spoken = extractEffortMinutes(clause ?? '') ?? (clauses.length <= 1 ? transcriptEffort : null);
     if (spoken != null) return { ...change, effortMinutes: spoken };
     if (change.action === 'add') return { ...change, effortMinutes: null };
     return change;

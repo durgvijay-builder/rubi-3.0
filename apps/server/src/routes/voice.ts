@@ -7,6 +7,7 @@ import {
   applySpokenReminders,
   groundProposedChanges,
   limitEffortToSpokenWords,
+  preferRulesTasks,
   MISSING_KEY_MESSAGE,
   ProposedChangeSchema,
   roundToNearest15Minutes,
@@ -232,7 +233,8 @@ export function createVoiceRouter(
 
           const merged = mergeValidatedLlm(llmChanges, rulesResult.changes, existingTasks, cleanedTranscript);
           if (merged.usedLlm) {
-            changes = merged.changes;
+            // Rules keep spoken clocks/days; LLM may only enrich description / extra spoken cards.
+            changes = preferRulesTasks(rulesResult.changes, merged.changes, cleanedTranscript);
             engineUsed = activeLlm.catalog.name;
             if (commandAction?.type === 'none') commandAction = undefined;
           } else {

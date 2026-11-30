@@ -26,6 +26,7 @@ export type ProviderStatusLabel =
   | 'Not downloaded'
   | 'Not connected'
   | 'Not reachable'
+  | 'Optional'
   | 'Ready';
 
 export interface ProviderStateDto {
@@ -162,7 +163,7 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     defaultBaseUrl: 'http://localhost:8000/v1/audio/transcriptions',
     defaultModel: 'whisper-large-v3-turbo',
     models: ['whisper-large-v3-turbo', 'whisper-medium', 'whisper-small'],
-    runtimeLabel: 'OpenAI-compatible endpoint (LOCAL_STT_URL)'
+    runtimeLabel: 'Optional — only if you already run LOCAL_STT_URL'
   },
   {
     id: 'library-stt',

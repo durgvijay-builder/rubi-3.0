@@ -52,7 +52,7 @@ describe('@rubi/shared ported domain logic', () => {
     expect(recommendedLibraryModels(libraryModelsFor('llm'), 3).map((model) => model.id)).toEqual([
       'qwen2-5-7b-instruct',
       'speakoflow-mini',
-      'gemma-3-1b'
+      'gemma-4-e2b'
     ]);
     expect(libraryModelsFor('stt').length).toBeGreaterThan(20);
   });

@@ -64,6 +64,9 @@ design/
 NOTES.md
 docs/HINGLISH.md
 
+# Local demo video edit scratch (whisper models, frames, segments)
+.video-edit/
+
 # machine-local, not shared
 .agents/skills/
 .claude/skills/

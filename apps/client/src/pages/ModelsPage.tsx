@@ -27,7 +27,7 @@ type ModeSwitch = 'local' | 'cloud';
 
 function statusColorClass(status: ProviderStatusLabel): string {
   if (status === 'In use') return 'text-accent';
-  if (status === 'Connected' || status === 'Ready') return 'text-success';
+  if (status === 'Connected' || status === 'Ready' || status === 'Optional') return 'text-success';
   if (status === 'Needs key') return 'text-warning';
   return 'text-muted';
 }

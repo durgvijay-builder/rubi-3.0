@@ -241,6 +241,8 @@ export function TasksPage(): React.JSX.Element {
   };
 
   const activeTodo = tasks.filter((t) => t.status === 'todo');
+  // Completed filter loads done tasks from the API; other filters load open todos.
+  const headerTasks = filter === 'completed' ? tasks : activeTodo;
   const clashPartners = findExistingClashPartners(activeTodo);
 
   return (
@@ -250,13 +252,17 @@ export function TasksPage(): React.JSX.Element {
         <div className="space-y-1" data-tour="tasks-header">
           <h1 className="text-token-2xl sm:text-token-3xl text-ink">Tasks</h1>
           <div className="flex items-center gap-4 text-token-sm text-muted tabular-nums">
-            <span>Total tasks: {activeTodo.length}</span>
             <span>
-              Total time: {formatDurationMinutes(sumOpenEffort(activeTodo)) || '0m'}
-              {countOpenWithoutEstimate(activeTodo) > 0
-                ? ` · ${countOpenWithoutEstimate(activeTodo)} without estimate`
-                : ''}
+              {filter === 'completed' ? 'Completed' : 'Total tasks'}: {headerTasks.length}
             </span>
+            {filter !== 'completed' && (
+              <span>
+                Total time: {formatDurationMinutes(sumOpenEffort(activeTodo)) || '0m'}
+                {countOpenWithoutEstimate(activeTodo) > 0
+                  ? ` · ${countOpenWithoutEstimate(activeTodo)} without estimate`
+                  : ''}
+              </span>
+            )}
           </div>
         </div>
 

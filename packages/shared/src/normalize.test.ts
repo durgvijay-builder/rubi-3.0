@@ -30,6 +30,40 @@ describe('normalizeTranscript', () => {
   it('mixes Latin digits with Devanagari baje', () => {
     expect(normalizeTranscript('kal 5 बजे gym')).toBe('kal 5 baje gym');
   });
+
+  it('maps Hindi physics revision add line to English loanwords', () => {
+    const out = normalizeTranscript(
+      'फिजिक्स रिवीजन ऐड कर दो, कल शाम सात बजे के लिए एक घंटे का टैक्स है।'
+    );
+    expect(out).toContain('physics revision');
+    expect(out).toContain('add kar dena');
+    expect(out).toContain('1 ghante');
+    expect(out).toContain('task');
+    expect(out).not.toMatch(/phijiks|riveejan|taiks/);
+  });
+
+  it('fixes Hunterian spellings of physics and revision', () => {
+    expect(normalizeTranscript('phijiks riveejan kal shaam')).toBe('physics revision kal shaam');
+  });
+
+  it('recovers English spoken as Devanagari phonetics', () => {
+    const out = normalizeTranscript(
+      'आई वांट टू स्टडी द फिजिक्स इन द इवनिंग सेवन पी एम केन केन यू रिमाइंड मी एट दैट टाइम'
+    );
+    expect(out).toContain('i want to study the physics');
+    expect(out).toContain('evening');
+    expect(out).toMatch(/7\s*pm/);
+    expect(out).toContain('can you remind me at that time');
+    expect(out).not.toMatch(/\bcan can\b/);
+  });
+
+  it('repairs Nemotron “at 8 am” damaged as एट एट एम / at em', () => {
+    expect(normalizeTranscript('आई वांट टू स्टडी फिजिक्स टुमॉरो एट एट एम')).toMatch(
+      /study physics tomorrow at 8 am/
+    );
+    expect(normalizeTranscript('i want to study physics tomorrow at at em')).toContain('at 8 am');
+    expect(normalizeTranscript('physics tomorrow at em')).toContain('at am');
+  });
 });
 
 describe('normalizeNumbers helpers', () => {

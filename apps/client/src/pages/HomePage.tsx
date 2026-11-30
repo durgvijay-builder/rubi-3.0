@@ -457,9 +457,20 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
               rows={2}
               value={voice.transcript}
               onChange={(e) => voice.setTranscript(e.target.value)}
-              placeholder="Speak or type your tasks in English, Hindi, or Hinglish…"
+              placeholder={
+                voice.phase === 'listening'
+                  ? 'Still listening — text appears when you stop, or type here…'
+                  : voice.phase === 'transcribing'
+                    ? 'Turning speech into text…'
+                    : 'Speak or type your tasks in English, Hindi, or Hinglish…'
+              }
               className="rubi-input w-full p-3 text-token-sm"
             />
+            {voice.phase === 'listening' && !voice.transcript.trim() && (
+              <p className="text-token-xs text-muted">
+                Streaming models may stay blank until you stop. That is normal — not a hang.
+              </p>
+            )}
             <div className="flex flex-wrap items-center justify-end gap-3">
               <button
                 type="button"

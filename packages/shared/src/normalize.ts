@@ -187,6 +187,63 @@ const WORD_OVERRIDES: Record<string, string> = {
   के: 'ke',
   कुछ: 'kuch',
   'इज़ जस्ट': 'is',
+  /** Common English loanwords that Hunterian would mangle (phijiks, riveejan, taiks). */
+  फिजिक्स: 'physics',
+  फिजिक्स्: 'physics',
+  'फिज़िक्स': 'physics',
+  रिवीजन: 'revision',
+  रिविजन: 'revision',
+  टास्क: 'task',
+  टैस्क: 'task',
+  /** STT often writes "task" as टैक्स in Hindi/Hinglish speech. */
+  टैक्स: 'task',
+  /**
+   * English spoken into a Hindi STT path (Nemotron auto / hi-IN) often lands as
+   * Devanagari phonetics: "आई वांट टू स्टडी…" for "I want to study…".
+   */
+  'आई वांट': 'i want',
+  'पी एम': 'pm',
+  'पीएम': 'pm',
+  'ए पी एम': 'am',
+  'द फिजिक्स': 'the physics',
+  'द इवनिंग': 'the evening',
+  'द मशीन': 'the machine',
+  आई: 'i',
+  वांट: 'want',
+  टू: 'to',
+  स्टडी: 'study',
+  इवनिंग: 'evening',
+  सेवन: 'seven',
+  केन: 'can',
+  यू: 'you',
+  एट: 'at',
+  दैट: 'that',
+  टाइम: 'time',
+  असाइन: 'assign',
+  ऑफ: 'of',
+  फॉर: 'for',
+  टुमॉरो: 'tomorrow',
+  टुमॉर्रो: 'tomorrow',
+  टुमारो: 'tomorrow',
+  /** "at 8 am" often lands as एट एट एम (eight → at, am → em). */
+  'एट एट एम': 'at 8 am',
+  'एट एट ए एम': 'at 8 am',
+  'एट एम': 'am',
+  'ए एम': 'am',
+  फंडामेंटल्स: 'fundamentals',
+  फन्डामेंटल्स: 'fundamentals',
+  लर्न: 'learn',
+  आल: 'all',
+  ओल: 'all',
+  आंड: 'and',
+  बट: 'but',
+  विश: 'which',
+  इज: 'is',
+  लास्ट: 'last',
+  डेट: 'date',
+  सबमिशन: 'submission',
+  सबमिस्शन: 'submission',
+  शेड्यूल: 'schedule',
   दस: 'das',
   पांच: 'paanch',
   पाँच: 'paanch',
@@ -199,6 +256,34 @@ const WORD_OVERRIDES: Record<string, string> = {
   चार: 'char',
   छह: 'chhe',
   छः: 'chhe'
+};
+
+/** After Devanagari→Roman, fix Hunterian spellings of known loanwords / English phonetics. */
+const ROMAN_WORD_FIXES: Record<string, string> = {
+  phijiks: 'physics',
+  phisiks: 'physics',
+  fiziks: 'physics',
+  riveejan: 'revision',
+  rivijan: 'revision',
+  rivision: 'revision',
+  taiks: 'task',
+  aaee: 'i',
+  vaant: 'want',
+  stadee: 'study',
+  ivaning: 'evening',
+  sevan: 'seven',
+  kain: 'can',
+  yoo: 'you',
+  rimaai: 'remind',
+  taaim: 'time',
+  asaain: 'assign',
+  oph: 'of',
+  phaor: 'for',
+  tumaoro: 'tomorrow',
+  tumaaroo: 'tomorrow',
+  phandaametals: 'fundamentals',
+  dait: 'that',
+  larn: 'learn'
 };
 
 const NUMBER_CONTEXT =
@@ -427,12 +512,52 @@ export function normalizeNumbers(text: string): string {
   return parts.join('');
 }
 
+/** Repair common STT clock damage before Rules/LLM see the line. */
+export function repairSttClockTokens(text: string): string {
+  let out = text;
+  // "at eight am" → "at at em" / "at at am"
+  out = out.replace(/\bat\s+at\s+(?:em|am)\b/gi, 'at 8 am');
+  out = out.replace(/\bat\s+(?:eight|ait|eit|ate)\s+(?:em|am)\b/gi, 'at 8 am');
+  // Lone damaged AM/PM after "at"
+  out = out.replace(/\bat\s+em\b/gi, 'at am');
+  out = out.replace(/\b(\d{1,2})\s+em\b/gi, '$1 am');
+  out = out.replace(/\b(\d{1,2})\s+pee\s*m\b/gi, '$1 pm');
+  out = out.replace(/\bpee\s+em\b/gi, 'pm');
+  out = out.replace(/\bpee\s+ee\s+em\b/gi, 'pm');
+  out = out.replace(/\bee\s+em\b/gi, 'am');
+  return out;
+}
+
+function applyRomanWordFixes(text: string): string {
+  let out = text
+    .split(/(\s+)/)
+    .map((part) => {
+      if (/^\s+$/.test(part)) return part;
+      const { bare, trail } = stripPunct(part);
+      const key = bare.toLowerCase();
+      const fixed = ROMAN_WORD_FIXES[key];
+      return fixed ? fixed + trail : part;
+    })
+    .join('');
+  out = repairSttClockTokens(out);
+  return out;
+}
+
+/** Drop streaming STT stutters: "can can can" → "can". */
+export function collapseRepeatedWords(text: string): string {
+  return text.replace(/\b([a-z0-9']+)(?:\s+\1)+\b/gi, '$1');
+}
+
 /** Unicode NFC → Devanagari Roman → number words → lowercase → collapse spaces. */
 export function normalizeTranscript(text: string): string {
   let out = text.normalize('NFC');
+  // Phrase overrides (incl. clock rescue) run inside transliterateDevanagari via WORD_OVERRIDES.
   out = normalizeNumbers(out);
   out = transliterateDevanagari(out);
+  out = applyRomanWordFixes(out);
   out = normalizeNumbers(out);
   out = out.toLowerCase().replace(/\s+/g, ' ').trim();
+  out = collapseRepeatedWords(out);
+  out = repairSttClockTokens(out);
   return out;
 }

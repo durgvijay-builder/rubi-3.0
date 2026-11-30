@@ -76,8 +76,12 @@ def trim_edges(samples: array.array) -> array.array:
     return samples[start:end]
 
 
-def transcribe_samples(model, samples: array.array, language: str | None) -> str:
-    samples = trim_edges(samples)
+def _is_unsupported_language(err: BaseException) -> bool:
+    text = str(err).lower()
+    return "unsupported language" in text or "status 10" in text
+
+
+def _transcribe_once(model, samples: array.array, language: str | None) -> str:
     if not getattr(model.capabilities, "supports_streaming", False):
         result = transcribe_cpp.transcribe(model, samples, language=language, timestamps="none")
         return (result.text or "").strip()
@@ -92,12 +96,25 @@ def transcribe_samples(model, samples: array.array, language: str | None) -> str
         text = stream.text().full or ""
         stream.reset()
         return text.strip()
-    except Exception:
-        pass
+    except Exception as err:
+        if _is_unsupported_language(err):
+            raise
+        # Non-language stream failures fall through to the batch path below.
     finally:
         session.close()
     result = transcribe_cpp.transcribe(model, samples, language=language, timestamps="none")
     return (result.text or "").strip()
+
+
+def transcribe_samples(model, samples: array.array, language: str | None) -> str:
+    samples = trim_edges(samples)
+    try:
+        return _transcribe_once(model, samples, language)
+    except Exception as err:
+        # Some GGUFs advertise en/hi but reject an explicit code at run time.
+        if language and _is_unsupported_language(err):
+            return _transcribe_once(model, samples, None)
+        raise
 
 
 def main() -> None:

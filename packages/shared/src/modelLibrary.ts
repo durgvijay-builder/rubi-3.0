@@ -159,7 +159,8 @@ const DECISION_MODELS: LibraryModel[] = [
     id: 'gemma-3-1b',
     job: 'llm',
     name: 'Gemma 3 1B',
-    description: 'Very small and quick, but limited for open-ended conversation. Text only.',
+    description:
+      'Very small and quick. Not for Hinglish multi-intent or exact dates — prefer Rules or Qwen 2.5 7B. Text only.',
     languages: DECISION_LANGUAGES,
     languageCount: DECISION_LANGUAGES.length,
     accuracy: 45,
@@ -169,8 +170,8 @@ const DECISION_MODELS: LibraryModel[] = [
     quant: 'Q4_K_M',
     downloadUrl:
       'https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf',
-    recommended: true,
-    recommendedRank: 3,
+    recommended: false,
+    recommendedRank: 9,
     streaming: false,
     translate: false
   },

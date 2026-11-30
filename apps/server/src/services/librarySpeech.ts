@@ -71,8 +71,11 @@ async function commandWorks(command: string, args: string[]): Promise<boolean> {
 }
 
 function languageCode(language: LanguagePreference): string | null {
-  if (language === 'hindi') return 'hi-IN';
-  if (language === 'english') return 'en-US';
+  // Native lib expects ISO 639-1 (`en`, `hi`). BCP-47 (`en-IN`) → status 10.
+  // Hinglish stays auto (null): forcing `en` still errors on some Nemotron builds.
+  // Devanagari-English rescue lives in normalizeTranscript instead.
+  if (language === 'hindi') return 'hi';
+  if (language === 'english') return 'en';
   return null;
 }
 
