@@ -106,15 +106,23 @@ export function resolveHinglishDateTime(
   }
 
   const rounded = roundToNearest15Minutes(target);
-  const timeSlot =
-    matchedAnchor?.timeSlotLabel ??
-    (rounded.getHours() < 12
+  const clockNamedMeridian = Boolean(clockMatch && /^(am|pm)$/i.test(clockMatch[3] || ''));
+  const timeSlot = clockNamedMeridian
+    ? rounded.getHours() < 12
       ? 'Morning'
       : rounded.getHours() < 17
         ? 'Afternoon'
         : rounded.getHours() < 20
           ? 'Evening'
-          : 'Night');
+          : 'Night'
+    : (matchedAnchor?.timeSlotLabel ??
+      (rounded.getHours() < 12
+        ? 'Morning'
+        : rounded.getHours() < 17
+          ? 'Afternoon'
+          : rounded.getHours() < 20
+            ? 'Evening'
+            : 'Night'));
 
   return {
     isoDate: rounded.toISOString(),

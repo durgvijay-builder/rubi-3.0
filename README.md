@@ -70,8 +70,9 @@ For each spoken request the review card can hold:
 5. A deadline, when they name a last date, a due date, or `tak`. A date with no clock is stored at 23:45 local time so it stays on that day.
 6. A reminder. See below.
 7. Effort, only when they say minutes or hours. Otherwise the field stays **Not set**. The app does not invent 30 minutes.
+8. Priority, when they say so. "Yeh zyada important hai" is high. "Yeh kam important hai" is low. Naming an assignment does not by itself make it high.
 
-The decision model may only add or change tasks the person said. It does not invent a subject, and it updates a task that already exists instead of adding a second copy. Checking a task done also checks its subtasks.
+Several things in one utterance become separate cards. An assignment, a birthday, and each gift they asked to be reminded about stay separate, including when part of the sentence is Hindi. The decision model may only add or change tasks the person said. It does not invent a description, a subtask, or a subject, and it updates a task that already exists instead of adding a second copy. Checking a task done also checks its subtasks.
 
 ### Reminders
 

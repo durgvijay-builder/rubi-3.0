@@ -6,6 +6,7 @@ import {
   applySpokenReminders,
   groundProposedChanges,
   limitEffortToSpokenWords,
+  preferRulesTasks,
   MISSING_KEY_MESSAGE,
   ProposedChangeSchema,
   routeVoiceIntent,
@@ -93,26 +94,7 @@ export function createVoiceRouter(
               changes = rulesResult.changes;
               engineUsed = 'Rules';
             } else {
-              changes = llmChanges.map((lc, idx) => {
-                const ruleMatch =
-                  rulesResult.changes.find(
-                    (rule) =>
-                      rule.action === lc.action &&
-                      (rule.title.toLowerCase() === lc.title.toLowerCase() ||
-                        rule.targetTaskId === lc.targetTaskId)
-                  ) ?? rulesResult.changes[idx];
-                const llmTitleIsLong = lc.title.trim().split(/\s+/).length > 8;
-                return {
-                  ...lc,
-                  title: llmTitleIsLong && ruleMatch ? ruleMatch.title : lc.title,
-                  description: lc.description || ruleMatch?.description || null,
-                  subtasks: lc.subtasks?.length ? lc.subtasks : ruleMatch?.subtasks ?? [],
-                  deadline: lc.deadline || ruleMatch?.deadline || null,
-                  scheduledFor: lc.scheduledFor || ruleMatch?.scheduledFor || null,
-                  reminderOffsetMinutes: ruleMatch?.reminderOffsetMinutes ?? lc.reminderOffsetMinutes ?? null,
-                  remindAt: ruleMatch?.remindAt ?? lc.remindAt ?? null
-                };
-              });
+              changes = preferRulesTasks(rulesResult.changes, llmChanges, cleanedTranscript);
               engineUsed = activeLlm.catalog.name;
             }
           } else if (rulesResult.changes.length > 0) {

@@ -3,6 +3,7 @@ import {
   cleanTranscript,
   extractProposedChangesWithRules,
   groundProposedChanges,
+  preferRulesTasks,
   SAMPLE_VOICE_SENTENCE,
   validateBatchDependencies,
   type ProposedChange,
@@ -112,6 +113,70 @@ describe('@rubi/shared rules engine & transcript cleanup (M4)', () => {
     expect(reminded.getMonth()).toBe(11);
     expect(reminded.getDate()).toBe(4);
     expect(reminded.getHours()).toBe(19);
+  });
+
+  it('splits a mixed English and Hindi reminder into each thing that was said', () => {
+    const ref = new Date('2026-11-30T10:00:00+05:30');
+    const { changes } = extractProposedChangesWithRules(
+      "Okay remind me uh nine PM today to do the Python assignment Python Assignment with my own with my own modules uh I does not have to use prebuilt libraries we have to build on libraries to do that assignment and for the tomorrow uh five PM my friend Rohit's birthday and I have to give him a nice watch and shoes remind me for the shoes just remind and remind me tomorrow uh morning nine PM to buy the source for my friend's birthday and also for the watch just remind me the three घड़ी खरीदना है वो भी मुझे याद दिला देना।",
+      [],
+      ref
+    );
+    const titles = changes.map((change) => change.title.toLowerCase());
+    expect(titles.some((title) => title.includes('python'))).toBe(true);
+    expect(titles.some((title) => title.includes('rohit'))).toBe(true);
+    expect(titles.some((title) => title === 'shoes')).toBe(true);
+    expect(titles.some((title) => title.includes('source'))).toBe(true);
+    expect(titles.some((title) => title === 'watch')).toBe(true);
+    expect(changes.some((change) => /calculator|chapter/i.test(`${change.title} ${change.description ?? ''} ${(change.subtasks ?? []).map((subtask) => subtask.title).join(' ')}`))).toBe(false);
+
+    const python = changes.find((change) => change.title.toLowerCase().includes('python'));
+    expect(python?.description?.toLowerCase()).toContain('modules');
+    expect(python?.deadline ?? null).toBeNull();
+    const pythonAt = new Date(python?.remindAt ?? python?.scheduledFor ?? '');
+    expect(pythonAt.getDate()).toBe(30);
+    expect(pythonAt.getHours()).toBe(21);
+
+    const birthday = changes.find((change) => change.title.toLowerCase().includes('rohit'));
+    const birthdayAt = new Date(birthday?.scheduledFor ?? '');
+    expect(birthdayAt.getDate()).toBe(1);
+    expect(birthdayAt.getHours()).toBe(17);
+
+    const source = changes.find((change) => change.title.toLowerCase().includes('source'));
+    const sourceAt = new Date(source?.remindAt ?? source?.scheduledFor ?? '');
+    expect(sourceAt.getDate()).toBe(1);
+    expect(sourceAt.getHours()).toBe(21);
+  });
+
+  it('keeps one card when the model repeats a task under a shorter name', () => {
+    const ref = new Date('2026-11-30T10:00:00+05:30');
+    const line =
+      "Okay remind me uh nine PM today to do the Python assignment Python Assignment with my own with my own modules uh I does not have to use prebuilt libraries we have to build on libraries to do that assignment and for the tomorrow uh five PM my friend Rohit's birthday and I have to give him a nice watch and shoes remind me for the shoes just remind and remind me tomorrow uh morning nine PM to buy the source for my friend's birthday and also for the watch just remind me the three घड़ी खरीदना है वो भी मुझे याद दिला देना।";
+    const rules = extractProposedChangesWithRules(line, [], ref).changes;
+    const echoed: ProposedChange = {
+      ...(rules.find((change) => change.title.toLowerCase().includes('source')) as ProposedChange),
+      id: 'llm_source',
+      title: 'Buy Source',
+      action: 'update',
+      badge: 'Moved',
+      scheduledFor: rules.find((change) => change.title.toLowerCase().includes('python'))?.scheduledFor ?? null
+    };
+    const merged = preferRulesTasks(rules, [echoed], line);
+    const sources = merged.filter((change) => change.title.toLowerCase().includes('source'));
+    expect(sources).toHaveLength(1);
+    expect(new Date(sources[0]?.scheduledFor ?? '').getDate()).toBe(1);
+    expect(sources[0]?.action).toBe('add');
+  });
+
+  it('sets high and low priority from zyada important and kam important', () => {
+    const ref = new Date('2026-11-30T10:00:00+05:30');
+    const { changes } = extractProposedChangesWithRules(
+      'Python assignment tomorrow at 9, yeh zyada important hai. Remind me for the shoes tomorrow at 5, yeh kam important hai.',
+      [],
+      ref
+    );
+    expect(changes.find((change) => change.title.toLowerCase().includes('python'))?.priority).toBe('high');
+    expect(changes.find((change) => change.title.toLowerCase() === 'shoes')?.priority).toBe('low');
   });
 
   it('sets a reminder from a clock time, not only from hours before', () => {

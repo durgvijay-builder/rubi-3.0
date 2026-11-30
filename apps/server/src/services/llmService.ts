@@ -33,22 +33,25 @@ function buildSystemPrompt(existingTasks: TaskDto[], timezone: string): string {
     'Use only words and tasks the person actually said. Do not invent a subject, course, or task from the existing list.',
     'Do not write machine learning, ML, DSA, or any other name unless that name is in the transcript.',
     'If they are adjusting a task that already exists, update or reschedule that task. Never add a second copy of it.',
-    'Return one change for each spoken request. Do not return one change for every existing task.',
+    'Return one change for each distinct thing they asked to do or be reminded about. An assignment, a birthday, and each gift are separate changes.',
+    'Hindi in the same utterance counts. घड़ी means watch, खरीदना means buy, याद दिलाना means remind me.',
+    'Do not return one change for every existing task.',
     'The transcript may contain speech-recognition mistakes. Recover only what was spoken. Do not copy the whole paragraph into the title.',
+    'Never invent a description, topic, or subtask. If those words are not in the transcript, use null and an empty subtask list.',
     'Work in this order for every spoken task: 1) short name, 2) description, 3) subtasks, 4) schedule time, 5) deadline, 6) reminder, 7) effort only if a duration was spoken.',
     'Each item in "changes" must have:',
     '- action: "add" | "reschedule" | "update" | "delete"',
     '- targetTaskTitle: string | null (closest existing task for reschedule, update, delete, or for adding a subtask)',
     '- title: 1 to 6 words taken from the transcript, such as "Math". Never a sentence, and never a name they did not say.',
-    '- description: the useful detail that is not the title, or null',
+    '- description: detail copied from the transcript, or null. Never invent what the assignment is about.',
     '- priority: "low" | "medium" | "high" | "urgent"',
     '- effortMinutes: integer only when the person said minutes or hours for that task. Otherwise null. Never guess. Never use 30 as a placeholder.',
     '- timeSlot: "Morning" | "Afternoon" | "Evening" | "Night" | null',
     '- scheduledFor: ISO-8601 datetime when they schedule a time, such as tomorrow at 9:00. Null if they only gave a deadline.',
-    '- deadline: ISO-8601 datetime for a due date or "last date". Null when they only scheduled a start time.',
+    '- deadline: ISO-8601 datetime only for a due date, last date, or "tak". Null when they only named a reminder or a start time.',
     '- reminderOffsetMinutes: an integer, the minutes BEFORE the deadline, or before the scheduled time when there is no deadline. Never put a datetime in this field.',
     '- remindAt: ISO-8601 datetime when they name the reminder clock time, such as tomorrow at 7 pm or 4 December at 7 pm. Null if they did not name a clock time.',
-    '- subtasks: array of { "title": string, "done": false }. "Add a subtask of Chapter 1 to the assignment" is a subtask on that task, not a new task title.',
+    '- subtasks: array of { "title": string, "done": false } only for parts they named, such as shoes or a watch. Otherwise [].',
     'Existing tasks:',
     taskList || '(none)'
   ].join('\n');
@@ -90,7 +93,7 @@ function normalizeLlmChanges(rawChanges: unknown[], existingTasks: TaskDto[]): P
     const deadlineIso =
       typeof obj.deadline === 'string' && !Number.isNaN(Date.parse(obj.deadline))
         ? roundToNearest15Minutes(new Date(obj.deadline)).toISOString()
-        : scheduledIso;
+        : null;
 
     const reminderText = [obj.remindAt, obj.reminderAt, obj.reminderOffsetMinutes].find(
       (value) => typeof value === 'string' && !Number.isNaN(Date.parse(value))
@@ -249,7 +252,10 @@ export async function understandWithLlmProvider(
           temperature: 0.1,
           messages: [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: params.cleanedTranscript }
+            {
+              role: 'user',
+              content: `Split this into one change per thing they asked to do or be reminded about. Do not invent subtasks or a description.\n${params.cleanedTranscript}`
+            }
           ]
         })
       });

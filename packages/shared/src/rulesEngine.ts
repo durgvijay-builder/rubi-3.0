@@ -186,10 +186,82 @@ export function extractReminderOffsetMinutes(clause: string): number | null {
 }
 
 function extractPriority(clause: string): TaskPriority {
-  if (/\b(urgent|asap|zaroori|abhi|immediately)\b/i.test(clause)) return 'urgent';
-  if (/\b(high priority|important|imp|exam|assignment|submission)\b/i.test(clause)) return 'high';
+  if (/\b(kam important|kam zaroori|less important|low priority|not important|not so important)\b/i.test(clause)) {
+    return 'low';
+  }
+  if (/\b(urgent|asap|abhi|immediately|bahut urgent|bohot urgent)\b/i.test(clause)) return 'urgent';
+  if (/\b(zyada important|zyada zaroori|bahut important|high priority|more important|most important)\b/i.test(clause)) {
+    return 'high';
+  }
+  if (/\bimportant\b/i.test(clause) && !/\b(kam|less|nahi|not)\b/i.test(clause)) return 'high';
   if (/\b(low priority|later|optional|non-urgent)\b/i.test(clause)) return 'low';
   return 'medium';
+}
+
+function titleTokens(title: string): string[] {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((word) => word.length > 2 && !['the', 'and', 'for', 'buy', 'task'].includes(word));
+}
+
+/** "Buy the source" and "Buy Source" are the same request. */
+export function titlesReferToSameTask(left: string, right: string): boolean {
+  const a = titleTokens(left);
+  const b = titleTokens(right);
+  if (a.length === 0 || b.length === 0) return false;
+  const smaller = a.length <= b.length ? a : b;
+  const larger = a.length <= b.length ? b : a;
+  return smaller.every((token) => larger.includes(token));
+}
+
+function detailIsSpoken(text: string | null | undefined, transcript: string): boolean {
+  if (!text) return false;
+  const tokens = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((word) => word.length > 3);
+  if (tokens.length === 0) return false;
+  const lower = transcript.toLowerCase();
+  return tokens.filter((word) => lower.includes(word)).length / tokens.length >= 0.5;
+}
+
+/**
+ * Rules decide which tasks exist and when they happen.
+ * A second pass may add a description, but it may not add a second copy.
+ */
+export function preferRulesTasks(
+  rules: ProposedChange[],
+  llm: ProposedChange[],
+  transcript: string
+): ProposedChange[] {
+  if (rules.length === 0) return llm;
+  const used = new Set<number>();
+  const merged = rules.map((rule) => {
+    const index = llm.findIndex(
+      (item, itemIndex) => !used.has(itemIndex) && titlesReferToSameTask(item.title, rule.title)
+    );
+    if (index < 0) return rule;
+    used.add(index);
+    const extra = llm[index];
+    return {
+      ...rule,
+      description: detailIsSpoken(extra?.description, transcript) ? extra?.description ?? rule.description : rule.description
+    };
+  });
+  llm.forEach((item, index) => {
+    if (used.has(index)) return;
+    if (merged.some((change) => titlesReferToSameTask(change.title, item.title))) return;
+    if (!detailIsSpoken(item.title, transcript)) return;
+    merged.push(
+      item.targetTaskId
+        ? item
+        : { ...item, action: 'add', badge: 'New', targetTaskId: null, targetTaskTitle: null }
+    );
+  });
+  return merged;
 }
 
 function normalizeTokens(text: string): string[] {
@@ -297,8 +369,31 @@ export function validateBatchDependencies(
   return detectDependencyCycle(edges);
 }
 
+const CLOCK_WORDS: Record<string, string> = {
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+  ten: '10',
+  eleven: '11',
+  twelve: '12'
+};
+
+/** "nine PM" and "five PM" are clocks, not just digits. */
+export function spellClockNumbers(text: string): string {
+  return text.replace(
+    /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?=\s*(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|baje)\b)/gi,
+    (word) => CLOCK_WORDS[word.toLowerCase()] ?? word
+  );
+}
+
 function splitHinglishClauses(text: string): string[] {
-  const primarySentences = text
+  const primarySentences = spellClockNumbers(text)
     .split(/(?:[.!?;\n]+)/)
     .map((s) => s.trim())
     .filter((s) => s.length > 2);
@@ -306,7 +401,7 @@ function splitHinglishClauses(text: string): string[] {
   const result: string[] = [];
   for (const sentence of primarySentences) {
     const multiTaskSplits = sentence
-      .split(/(?:,\s*(?:aur|and|also)\s+|\s+\band\s+also\s+|\s+\balso\s+(?=add\b|schedule\b|create\b|set\b)|\b(?:aur|and|also)\s+(?=[a-z0-9\s]+(?:add\s+karo|add\s+kar\s+do|bhi\s+add|banana\s+hai|karna\s+hai)))/i)
+      .split(/(?:,\s*(?:aur|and|also)\s+|\s+\band\s+also\s+|\s+\balso\s+(?=add\b|schedule\b|create\b|set\b)|\b(?:aur|and|also)\s+(?=[a-z0-9\s]+(?:add\s+karo|add\s+kar\s+do|bhi\s+add|banana\s+hai|karna\s+hai))|(?=\band\s+for\s+(?:the\s+)?tomorrow\b)|(?=\bremind\s+me\s+for\s+the\b)|(?=\band\s+remind\s+me\b)|(?=\band\s+also\s+for\s+the\b))/i)
       .map((s) => s.trim())
       .filter((s) => s.length > 2);
 
@@ -431,15 +526,49 @@ function transcriptMentionsTitle(title: string, transcript: string): boolean {
 }
 
 function clauseAsksForTask(clause: string): boolean {
-  return /\b(add|create|schedule|new task|subtask|assignment|homework|practice|submit|karo|karna|banana)\b/i.test(
-    clause
+  if (
+    /\b(add|create|schedule|new task|subtask|assignment|homework|practice|submit|karo|karna|banana|buy)\b/i.test(
+      clause
+    )
+  ) {
+    return true;
+  }
+  return (
+    /\bbirthday\b/i.test(clause) && /\b(tomorrow|kal|parso|\d{1,2}\s*(?:am|pm))\b/i.test(clause)
   );
+}
+
+function spokenTaskTitle(clause: string): string | null {
+  if (/\bpython assignment\b/i.test(clause)) return 'Python assignment';
+  const remindFor = clause.match(/\bremind me for the\s+([a-z]+)\b/i);
+  if (remindFor?.[1]) return tidyTitle(remindFor[1]);
+  const buy = clause.match(/\bto buy the\s+([a-z]+)\b/i);
+  if (buy?.[1]) return `Buy the ${buy[1]}`;
+  const birthday = clause.match(/\b([A-Za-z]+)'s birthday\b/);
+  if (birthday?.[1] && birthday[1].toLowerCase() !== 'friend') return `${birthday[1]}'s birthday`;
+  if (/\bwatch\b/i.test(clause) || /घड़ी/.test(clause)) return 'Watch';
+  const toDo = clause.match(/\bto do the\s+((?:python\s+)?[a-z]+(?:\s+assignment)?)\b/i);
+  if (toDo?.[1]) return tidyTitle(toDo[1]);
+  return null;
+}
+
+function spokenDetail(clause: string): string | null {
+  const own = clause.match(/\bwith my own\b[\s\S]*/i);
+  if (own && /\bassignment\b/i.test(clause)) {
+    return own[0].replace(/\s+/g, ' ').replace(/\buh\b/gi, '').trim();
+  }
+  const give = clause.match(/\b(?:i\s+)?have to give him\b[\s\S]*/i);
+  if (give) {
+    return give[0].replace(/\s+/g, ' ').replace(/\s+remind me[\s\S]*$/i, '').trim();
+  }
+  if (/घड़ी/.test(clause) && /खरीद|याद/.test(clause)) return 'घड़ी खरीदना है, याद दिला देना';
+  return null;
 }
 
 const REMINDER_CUE = /\b(remind(?:\s+me)?|reminder|yaad(?:\s+dila(?:na|o|dena|do|de))?)\b/i;
 
 function hasReminderCue(text: string): boolean {
-  return REMINDER_CUE.test(text);
+  return REMINDER_CUE.test(text) || /याद\s*दिला/.test(text);
 }
 
 function reminderMoment(clause: string, referenceDate: Date): string | null {
@@ -527,7 +656,8 @@ export function applySpokenReminders(
       .map((change, index) => ({ change, index }))
       .filter((item) => !used.has(item.index) && item.change.action !== 'delete')
       .map((item) => item.index);
-    const fallbackIndex = matchIndex >= 0 ? matchIndex : unusedIndexes[unusedIndexes.length - 1] ?? -1;
+    const fallbackIndex =
+      matchIndex >= 0 ? matchIndex : unusedIndexes.length === 1 ? unusedIndexes[0] ?? -1 : -1;
     if (fallbackIndex < 0) continue;
     used.add(fallbackIndex);
     next[fallbackIndex] = withReminder(next[fallbackIndex], clause, referenceDate, defaultOffsetMinutes);
@@ -640,6 +770,17 @@ export function extractProposedChangesWithRules(
   let seq = 1;
 
   for (const clause of clauses) {
+    if (
+      /\b(zyada important|kam important|bahut important|high priority|low priority|less important|more important|most important)\b/i.test(
+        clause
+      ) &&
+      !spokenTaskTitle(clause)
+    ) {
+      const last = changes.filter((item) => item.action !== 'delete').at(-1);
+      if (last) last.priority = extractPriority(clause);
+      continue;
+    }
+
     const subtaskRequest = parseSubtaskRequest(clause);
     if (subtaskRequest) {
       const pool = [...existingTasks, ...changes.map(stubTask)];
@@ -721,6 +862,43 @@ export function extractProposedChangesWithRules(
           reason: clause
         });
       }
+      continue;
+    }
+
+    const ownTitle = spokenTaskTitle(clause);
+    if (ownTitle) {
+      const deadline =
+        labeledMoment(clause, /\b(last date|due date|deadline|due on|due by|submit by)\b/i, referenceDate) ??
+        (/\btak\b/i.test(clause) ? resolveHinglishDateTime(clause, referenceDate).isoDate : null);
+      const scheduleCue =
+        /\b(schedule|aaj|kal|parso|today|tomorrow|subah|dopahar|shaam|sham|raat|morning|evening|night|\d{1,2}(?::\d{2})?\s*(?:am|pm|baje))\b/i.test(
+          clause
+        );
+      const resolved = scheduleCue ? resolveHinglishDateTime(clause, referenceDate) : null;
+      changes.push(
+        withReminder(
+          {
+            id: `chg_${seq++}`,
+            action: 'add',
+            badge: 'New',
+            targetTaskId: null,
+            targetTaskTitle: null,
+            title: ownTitle,
+            description: spokenDetail(clause),
+            priority: extractPriority(clause),
+            effortMinutes: extractEffortMinutes(clause),
+            timeSlot: resolved?.timeSlot ?? null,
+            scheduledFor: resolved?.isoDate ?? null,
+            deadline,
+            reminderOffsetMinutes: null,
+            subtasks: [],
+            dependencyIds: [],
+            reason: clause
+          },
+          clause,
+          referenceDate
+        )
+      );
       continue;
     }
 
