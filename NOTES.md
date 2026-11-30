@@ -22,3 +22,16 @@
 - `pnpm build`, `pnpm typecheck`, and `pnpm test` passed (shared 59, server 14, client 5).
 - A11y: mic labels, Review/Summary focus, tour trap, dialog `onCloseAutoFocus`, landmarks, accent contrast, Alt+M / Alt+Enter.
 - Local models: `ollamaBaseUrl()`, graceful unreachable LLM → 200 + message, `/models/use` 409 on lastError, status Not connected/Not reachable, docs split Docker/Windows/macOS.
+
+## Final checklist (evidence)
+
+- Public repo: `"private": false` from GitHub API.
+- One command: `docker compose up --build -d` → db + app both **healthy**; no `.env`.
+- Home on :3000: `HOME_OK`; `/api/health` ok.
+- Missing key: `POST /api/models/use` groq → 400 + exact `MISSING_KEY_MESSAGE`.
+- `.env.example` documents `OLLAMA_BASE_URL`; `git grep` for live key patterns empty; no CONTRIBUTORS; Co-authored-by stripped.
+- `git diff 8027934..HEAD -- apps/server/prisma` empty.
+- Sample understand: New/Moved/Removed cards + totals; Reminder card; clash `conflictCount: 2`; keyless active browser-speech + Rules.
+- Tests: shared 59, server 14, client 5.
+- axe (per-route, matching ChromeDriver 158): 0 violations on `/`, `/tasks`, `/models`, `/settings`. Multi-URL axe in one session can open the first-launch tour overlay and false-flag contrast — run pages separately or dismiss the tour first.
+- Host env may inject optional cloud keys into Compose (`OPENROUTER_API_KEY` observed on this machine); active defaults remain keyless.
