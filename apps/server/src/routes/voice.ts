@@ -19,6 +19,23 @@ import { type TaskRepository } from '../db/repository.js';
 import { type ProviderStore } from '../db/providerStore.js';
 import { type ExtrasStore } from '../db/extrasStore.js';
 import { understandWithLlmProvider } from '../services/llmService.js';
+import { ollamaBaseUrl } from '../services/modelLibraryService.js';
+
+function isLocalLlmUnreachable(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /fetch failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|AbortError|timeout|network|Failed to fetch|socket/i.test(
+    msg
+  );
+}
+
+function localModelHost(baseUrl: string | null | undefined): string {
+  const candidate = baseUrl?.trim() || ollamaBaseUrl();
+  try {
+    return new URL(candidate).host;
+  } catch {
+    return candidate || 'local model';
+  }
+}
 
 const UnderstandRequestSchema = z.object({
   transcript: z.string().trim().min(1, 'Transcript is required'),
@@ -128,7 +145,21 @@ export function createVoiceRouter(
             commandAction = rulesResult.commandAction;
             engineUsed = 'Rules';
           } else {
-            throw llmErr;
+            const localMode =
+              activeLlm.catalog.mode === 'local' ||
+              activeLlm.catalog.id === 'local-llm' ||
+              activeLlm.catalog.id === 'library-llm';
+            if (localMode && isLocalLlmUnreachable(llmErr)) {
+              const host = localModelHost(activeLlm.config.baseUrl);
+              changes = [];
+              engineUsed = 'Rules';
+              commandAction = {
+                type: 'none',
+                message: `The local model at ${host} is not reachable, so I used Rules and found nothing to change. Start the model server or switch to Rules in Models.`
+              };
+            } else {
+              throw llmErr;
+            }
           }
         }
       }

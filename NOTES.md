@@ -16,3 +16,9 @@
 - `pnpm build`, `pnpm typecheck`, and `pnpm test` passed (shared 59, server 12, client 4).
 - Collision API: `annotateConflicts` on understand, `POST /api/schedule/check`, batch `keep_both` / `shift_next_free` (409 when stale) / `conflictsKept`.
 - Review UI: clash status, Keep both / Move to / Pick another time; Home clash link; Tasks Clash chip.
+
+## Gate results (Phase 4)
+
+- `pnpm build`, `pnpm typecheck`, and `pnpm test` passed (shared 59, server 14, client 5).
+- A11y: mic labels, Review/Summary focus, tour trap, dialog `onCloseAutoFocus`, landmarks, accent contrast, Alt+M / Alt+Enter.
+- Local models: `ollamaBaseUrl()`, graceful unreachable LLM → 200 + message, `/models/use` 409 on lastError, status Not connected/Not reachable, docs split Docker/Windows/macOS.

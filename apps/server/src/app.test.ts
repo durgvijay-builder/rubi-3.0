@@ -7,7 +7,7 @@ import { createApp } from './app.js';
 import { InMemoryTaskRepository } from './db/repository.js';
 import { InMemoryProviderStore } from './db/providerStore.js';
 import { InMemoryExtrasStore } from './db/extrasStore.js';
-import { ModelLibrary } from './services/modelLibraryService.js';
+import { ModelLibrary, ollamaBaseUrl } from './services/modelLibraryService.js';
 
 describe('@rubi/server API (M0 + M2 + M3)', () => {
   it('responds on /api/health and serves tasks CRUD + summary', async () => {
@@ -566,6 +566,67 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       const body = (await rollbackRes.json()) as { rolledBack?: boolean };
       expect(body.rolledBack).toBe(true);
       expect((await taskRepo.getTask(gym.id))?.priority).toBe('medium');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('ollamaBaseUrl uses LOCAL_LLM_URL origin when OLLAMA_BASE_URL is unset', () => {
+    const prevOllama = process.env.OLLAMA_BASE_URL;
+    const prevLlm = process.env.LOCAL_LLM_URL;
+    delete process.env.OLLAMA_BASE_URL;
+    process.env.LOCAL_LLM_URL = 'http://example.test:11434/v1/chat/completions';
+    expect(ollamaBaseUrl()).toBe('http://example.test:11434');
+    if (prevOllama === undefined) delete process.env.OLLAMA_BASE_URL;
+    else process.env.OLLAMA_BASE_URL = prevOllama;
+    if (prevLlm === undefined) delete process.env.LOCAL_LLM_URL;
+    else process.env.LOCAL_LLM_URL = prevLlm;
+  });
+
+  it('falls back to Rules when the active local LLM is unreachable', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    await providerStore.saveConfig({
+      job: 'llm',
+      providerId: 'local-llm',
+      baseUrl: 'http://127.0.0.1:1/v1/chat/completions',
+      model: 'llama3.2',
+      isActive: true,
+      isConnected: true,
+      lastError: null
+    });
+    const before = await taskRepo.listTasks();
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      const gymRes = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: 'Aaj shaam 6 baje gym jaana hai' })
+      });
+      expect(gymRes.status).toBe(200);
+      const gymBody = (await gymRes.json()) as UnderstandResponseDto;
+      expect(gymBody.engineUsed).toBe('Rules');
+      expect(gymBody.changes.length).toBeGreaterThan(0);
+      expect((await taskRepo.listTasks()).map((t) => t.id).sort()).toEqual(
+        before.map((t) => t.id).sort()
+      );
+
+      const missRes = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: 'xyz' })
+      });
+      expect(missRes.status).toBe(200);
+      const missBody = (await missRes.json()) as UnderstandResponseDto;
+      expect(missBody.changes).toEqual([]);
+      expect(missBody.engineUsed).toBe('Rules');
+      expect(missBody.commandAction?.message ?? '').toMatch(/not reachable/i);
     } finally {
       server.close();
     }

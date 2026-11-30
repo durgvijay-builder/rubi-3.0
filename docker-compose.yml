@@ -58,6 +58,7 @@ services:
       LOCAL_STT_MODEL: ${LOCAL_STT_MODEL:-whisper-large-v3-turbo}
       LOCAL_LLM_URL: ${LOCAL_LLM_URL:-http://host.docker.internal:11434/v1/chat/completions}
       LOCAL_LLM_MODEL: ${LOCAL_LLM_MODEL:-llama3.2}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       SPEAKOFLOW_MODELS_DIR: ${SPEAKOFLOW_MODELS_DIR:-}
 
 volumes:

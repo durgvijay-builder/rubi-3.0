@@ -76,6 +76,9 @@ function deriveStatus(entry: ProviderCatalogEntry, record: StoredProviderRecord 
   if (entry.mode === 'local') {
     if (record?.isActive) return 'In use';
     if (record?.isConnected) return 'Ready';
+    if (entry.id === 'local-llm' || entry.id === 'local-stt') {
+      return record?.lastError ? 'Not reachable' : 'Not connected';
+    }
     return 'Not downloaded';
   }
 

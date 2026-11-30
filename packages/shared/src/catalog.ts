@@ -24,6 +24,8 @@ export type ProviderStatusLabel =
   | 'Connected'
   | 'In use'
   | 'Not downloaded'
+  | 'Not connected'
+  | 'Not reachable'
   | 'Ready';
 
 export interface ProviderStateDto {

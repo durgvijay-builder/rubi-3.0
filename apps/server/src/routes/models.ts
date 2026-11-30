@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { findCatalogEntry, findLibraryModel, LIBRARY_PROVIDER_ID, MISSING_KEY_MESSAGE } from '@rubi/shared';
 import { type ProviderStore } from '../db/providerStore.js';
 import { type TaskRepository } from '../db/repository.js';
-import { type ModelLibrary } from '../services/modelLibraryService.js';
+import { ollamaChatCompletionsUrl, type ModelLibrary } from '../services/modelLibraryService.js';
 import { findSpeechRuntime } from '../services/librarySpeech.js';
 import { testProviderConnection, transcribeAudioWithProvider } from '../services/sttService.js';
 
@@ -193,6 +193,16 @@ export function createModelsRouter(
       return;
     }
 
+    if (
+      (providerId === 'local-llm' || providerId === 'local-stt') &&
+      existing?.lastError
+    ) {
+      res.status(409).json({
+        error: `Connect failed: ${existing.lastError}. Fix the URL or start the server first.`
+      });
+      return;
+    }
+
     const saved = await providerStore.saveConfig({
       job,
       providerId,
@@ -306,8 +316,7 @@ export function createModelsRouter(
         job: entry.job,
         providerId: LIBRARY_PROVIDER_ID[entry.job],
         model: entry.name,
-        baseUrl:
-          entry.job === 'llm' ? 'http://127.0.0.1:11434/v1/chat/completions' : null,
+        baseUrl: entry.job === 'llm' ? ollamaChatCompletionsUrl() : null,
         isActive: true,
         isConnected: true,
         lastError: null

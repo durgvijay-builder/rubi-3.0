@@ -1,7 +1,7 @@
 import { findLibraryModel, LIBRARY_PROVIDER_ID } from '@rubi/shared';
 import type { ProviderStore } from '../db/providerStore.js';
 import { findSpeechRuntime } from './librarySpeech.js';
-import { getModelLibrary } from './modelLibraryService.js';
+import { getModelLibrary, ollamaChatCompletionsUrl } from './modelLibraryService.js';
 
 /**
  * Selects a downloaded model that was already marked in use on this computer.
@@ -32,7 +32,7 @@ export async function activateSavedLibraryModels(providerStore: ProviderStore): 
       job: 'llm',
       providerId: LIBRARY_PROVIDER_ID.llm,
       model: llm.name,
-      baseUrl: 'http://127.0.0.1:11434/v1/chat/completions',
+      baseUrl: ollamaChatCompletionsUrl(),
       isActive: true,
       isConnected: true,
       lastError: null

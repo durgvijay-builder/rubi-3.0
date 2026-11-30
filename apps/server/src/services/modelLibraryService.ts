@@ -39,6 +39,25 @@ async function runCommand(command: string, args: string[]): Promise<number> {
   });
 }
 
+/** Base URL for the Ollama HTTP API (no trailing slash). */
+export function ollamaBaseUrl(): string {
+  const explicit = process.env.OLLAMA_BASE_URL?.trim();
+  if (explicit) return explicit.replace(/\/+$/, '');
+  const llm = process.env.LOCAL_LLM_URL?.trim();
+  if (llm) {
+    try {
+      return new URL(llm).origin;
+    } catch {
+      // fall through
+    }
+  }
+  return 'http://127.0.0.1:11434';
+}
+
+export function ollamaChatCompletionsUrl(): string {
+  return `${ollamaBaseUrl()}/v1/chat/completions`;
+}
+
 async function ollamaBinary(): Promise<string | null> {
   if (process.env.RUBI_OLLAMA) return process.env.RUBI_OLLAMA;
   if ((await runCommand('ollama', ['--version'])) === 0) return 'ollama';
@@ -213,7 +232,9 @@ export class ModelLibrary {
 
   private async ollamaReachable(): Promise<boolean> {
     try {
-      const response = await fetch('http://127.0.0.1:11434/api/tags', { signal: AbortSignal.timeout(1500) });
+      const response = await fetch(`${ollamaBaseUrl()}/api/tags`, {
+        signal: AbortSignal.timeout(1500)
+      });
       return response.ok;
     } catch {
       return false;
