@@ -60,6 +60,10 @@ CLAUDE.md
 GEMINI.md
 design/
 
+# Local working notes — not published to GitHub
+NOTES.md
+docs/HINGLISH.md
+
 # machine-local, not shared
 .agents/skills/
 .claude/skills/

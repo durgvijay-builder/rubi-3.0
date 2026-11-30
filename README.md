@@ -98,9 +98,25 @@ Common commands (add, move, remind, complete, delete, priority) become review ca
 
 Free-form Hindi or Hinglish that those rules do not cover: on **Models**, download **Qwen 2.5 7B** (recommended) or **Gemma 3 4B** (low RAM), or add a cloud key. Setup is in [Use a local model](docs/LOCAL_MODELS.md).
 
-Speech language: **Hinglish (en-IN)** is recommended (Settings → Language → Hinglish). Hindi (`hi-IN`) returns Devanagari, which R.U.B.I. converts automatically before it reads the sentence.
+Speech language: **Hinglish (en-IN)** is recommended (Settings → Language → Hinglish). Hindi (`hi-IN`) returns Devanagari, which R.U.B.I. converts automatically before it reads the sentence. Local model install steps are in [Use a local model](docs/LOCAL_MODELS.md).
 
-Maintainer detail (modules, Check cards, Whisper translate, model merge): [Hinglish and Hindi understanding](docs/HINGLISH.md).
+## Screenshots
+
+Home — speak or type, then review before anything is saved:
+
+![Home](docs/screenshots/home.png)
+
+Tasks — totals, filters, and the demo seed list:
+
+![Tasks](docs/screenshots/tasks.png)
+
+Models — Browser speech in use; cloud cards need a key; downloaded models sit under **On this computer**:
+
+![Models](docs/screenshots/models.png)
+
+Settings — language (Hinglish recommended), timezone, and reminders:
+
+![Settings](docs/screenshots/settings.png)
 
 ## Known limits
 

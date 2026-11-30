@@ -1,6 +1,6 @@
 # Use a local model
 
-Home, Tasks and Review show Total tasks and Total time (the sum of each open task's estimated effort). Product behaviour is in the [README](../README.md). How the Rules pipeline and Hindi models fit together is in [HINGLISH.md](HINGLISH.md).
+Home, Tasks and Review show Total tasks and Total time (the sum of each open task's estimated effort). Product behaviour is in the [README](../README.md).
 
 ## A. Docker (judges)
 
