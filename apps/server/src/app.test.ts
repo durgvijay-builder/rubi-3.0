@@ -410,4 +410,215 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       server.close();
     }
   });
+
+  it('does not write tasks on understand for Phase 2 voice edits', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    await taskRepo.createTask({
+      title: 'Gym',
+      status: 'todo',
+      priority: 'medium',
+      effortMinutes: 60,
+      scheduledFor: '2026-12-01T13:30:00.000Z',
+      subtasks: [],
+      dependencyIds: []
+    });
+    const before = await taskRepo.listTasks();
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+      for (const transcript of [
+        'Push gym by one hour',
+        'Make gym high priority',
+        'Mark DBMS assignment done',
+        'undo',
+        'next task',
+        'cancel karo'
+      ]) {
+        const res = await fetch(`${base}/api/voice/understand`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ transcript })
+        });
+        expect(res.status).toBe(200);
+        expect((await taskRepo.listTasks()).map((t) => t.id).sort()).toEqual(
+          before.map((t) => t.id).sort()
+        );
+      }
+    } finally {
+      server.close();
+    }
+  });
+
+  it('rejects needsChoice and missing targets, and rolls back on apply failure', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    const gym = await taskRepo.createTask({
+      title: 'Gym',
+      status: 'todo',
+      priority: 'medium',
+      effortMinutes: 60,
+      scheduledFor: '2026-12-01T13:30:00.000Z',
+      subtasks: [],
+      dependencyIds: []
+    });
+    const before = await taskRepo.listTasks();
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      const chooseRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_choose',
+              action: 'delete',
+              badge: 'Choose',
+              title: 'Physics',
+              priority: 'medium',
+              needsChoice: {
+                reason: 'ambiguous_target',
+                query: 'physics',
+                candidates: [
+                  { id: 'a', title: 'Physics lab', scheduledFor: null },
+                  { id: 'b', title: 'Physics revision', scheduledFor: null }
+                ]
+              },
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      expect(chooseRes.status).toBe(400);
+
+      const missingRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_missing',
+              action: 'update',
+              badge: 'Moved',
+              targetTaskId: 'missing_task',
+              targetTaskTitle: 'Gone',
+              title: 'Gone',
+              priority: 'high',
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      expect(missingRes.status).toBe(409);
+      expect((await taskRepo.listTasks()).length).toBe(before.length);
+
+      const originalUpdate = taskRepo.updateTask.bind(taskRepo);
+      let calls = 0;
+      taskRepo.updateTask = async (id, input) => {
+        calls += 1;
+        if (calls === 2) throw new Error('simulated failure');
+        return originalUpdate(id, input);
+      };
+
+      const rollbackRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_1',
+              action: 'update',
+              badge: 'Priority',
+              targetTaskId: gym.id,
+              targetTaskTitle: gym.title,
+              title: gym.title,
+              priority: 'high',
+              subtasks: [],
+              dependencyIds: []
+            },
+            {
+              id: 'chg_2',
+              action: 'update',
+              badge: 'Priority',
+              targetTaskId: gym.id,
+              targetTaskTitle: gym.title,
+              title: gym.title,
+              priority: 'low',
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      expect(rollbackRes.status).toBe(500);
+      const body = (await rollbackRes.json()) as { rolledBack?: boolean };
+      expect(body.rolledBack).toBe(true);
+      expect((await taskRepo.getTask(gym.id))?.priority).toBe('medium');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('approving a complete card reduces totalTasks and totalMinutes', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    const created = await taskRepo.createTask({
+      title: 'Finish lab',
+      status: 'todo',
+      priority: 'medium',
+      effortMinutes: 45,
+      scheduledFor: '2026-12-01T12:30:00.000Z',
+      subtasks: [],
+      dependencyIds: []
+    });
+    const before = await taskRepo.getSummary();
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+      const approveRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_done',
+              action: 'complete',
+              badge: 'Done',
+              targetTaskId: created.id,
+              targetTaskTitle: created.title,
+              title: created.title,
+              priority: 'medium',
+              status: 'done',
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      expect(approveRes.status).toBe(200);
+      const approved = (await approveRes.json()) as {
+        summary: { totalTasks: number; totalMinutes: number };
+      };
+      expect(approved.summary.totalTasks).toBe(before.totalTasks - 1);
+      expect(approved.summary.totalMinutes).toBe(before.totalMinutes - 45);
+    } finally {
+      server.close();
+    }
+  });
 });

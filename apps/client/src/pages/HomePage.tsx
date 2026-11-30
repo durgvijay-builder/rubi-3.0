@@ -47,6 +47,8 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
   const [understandError, setUnderstandError] = useState<string | null>(null);
   const [understandMissingKey, setUnderstandMissingKey] = useState(false);
   const [pendingUndo, setPendingUndo] = useState<{ id: string; count: number } | null>(null);
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!pendingUndo) return;
@@ -108,11 +110,41 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
 
         if (res.commandAction?.type === 'show_tasks') {
           onNavigate('tasks');
+          setLiveAnnouncement(res.commandAction.message || 'Showing your tasks.');
+          return;
+        }
+
+        if (res.commandAction?.type === 'undo') {
+          if (pendingUndo) {
+            await handleUndo(pendingUndo.id);
+            setLiveAnnouncement('Changes undone');
+          } else {
+            setLiveAnnouncement('Nothing to undo');
+            toast.message('Nothing to undo');
+          }
+          return;
+        }
+
+        if (res.commandAction?.type === 'next_task') {
+          const message = res.commandAction.message || 'No upcoming task.';
+          setLiveAnnouncement(message);
+          toast.message(message);
+          if (res.commandAction.taskId) {
+            setFocusedTaskId(res.commandAction.taskId);
+            window.setTimeout(() => {
+              document
+                .querySelector(`[data-task-id="${res.commandAction?.taskId}"]`)
+                ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            }, 50);
+          }
           return;
         }
 
         if (res.changes.length === 0) {
-          setUnderstandError('No task changes found. Edit the text and try again.');
+          const message =
+            res.commandAction?.message || 'No task changes found. Edit the text and try again.';
+          setUnderstandError(message);
+          setLiveAnnouncement(message);
           return;
         }
 
@@ -131,7 +163,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [modelsOverview, onNavigate]
+    [modelsOverview, onNavigate, pendingUndo, handleUndo]
   );
 
   const voice = useVoiceCapture((capturedText, conf) => {
@@ -411,6 +443,15 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
         )}
       </section>
 
+      <div
+        role="status"
+        aria-live="polite"
+        className="absolute w-px h-px p-0 -m-px overflow-hidden whitespace-nowrap border-0"
+        style={{ clip: 'rect(0, 0, 0, 0)' }}
+      >
+        {liveAnnouncement}
+      </div>
+
       {/* 10-Second Undo Bar */}
       {pendingUndo && (
         <div
@@ -539,7 +580,11 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
                 return (
                   <div
                     key={task.id}
-                    className="p-4 flex items-center justify-between gap-3 hover:bg-surface-muted transition-colors"
+                    data-task-id={task.id}
+                    tabIndex={focusedTaskId === task.id ? -1 : undefined}
+                    className={`p-4 flex items-center justify-between gap-3 hover:bg-surface-muted transition-colors ${
+                      focusedTaskId === task.id ? 'ring-2 ring-accent' : ''
+                    }`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <button

@@ -177,7 +177,8 @@ export class InMemoryTaskRepository implements TaskRepository {
     }
     const check = detectDependencyCycle(edges);
     if (check.hasCycle) {
-      throw new Error(`Dependency cycle detected: ${check.cyclePath.join(' -> ')}`);
+      const titled = check.cyclePath.map((id) => this.tasks.get(id)?.title ?? id);
+      throw new Error(`Dependency cycle detected: ${titled.join(' → ')}`);
     }
   }
 
@@ -529,7 +530,13 @@ export class PrismaTaskRepository implements TaskRepository {
     }
     const check = detectDependencyCycle(edges);
     if (check.hasCycle) {
-      throw new Error(`Dependency cycle detected: ${check.cyclePath.join(' -> ')}`);
+      const titles = await this.prisma.task.findMany({
+        where: { id: { in: check.cyclePath } },
+        select: { id: true, title: true }
+      });
+      const byId = new Map(titles.map((row) => [row.id, row.title]));
+      const titled = check.cyclePath.map((id) => byId.get(id) ?? id);
+      throw new Error(`Dependency cycle detected: ${titled.join(' → ')}`);
     }
   }
 

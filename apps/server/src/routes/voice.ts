@@ -182,12 +182,34 @@ export function createVoiceRouter(
       return;
     }
 
+    const needsChoice = parsed.data.changes.find((ch) => ch.needsChoice);
+    if (needsChoice) {
+      res.status(400).json({ error: 'Pick a task for each Choose card before approving.' });
+      return;
+    }
+
+    let snapshotTasks: Awaited<ReturnType<TaskRepository['listTasks']>> | null = null;
     try {
       const existingTasks = await taskRepo.listTasks({ filter: 'all' });
+      snapshotTasks = existingTasks;
+      const byId = new Map(existingTasks.map((task) => [task.id, task]));
+
+      for (const ch of parsed.data.changes) {
+        if (!ch.targetTaskId || ch.action === 'add') continue;
+        const target = byId.get(ch.targetTaskId);
+        if (!target || target.status === 'cancelled') {
+          res.status(409).json({
+            error: `Task "${ch.targetTaskTitle || ch.title}" no longer exists. Refresh and review again.`
+          });
+          return;
+        }
+      }
+
       const cycleCheck = validateBatchDependencies(existingTasks, parsed.data.changes);
       if (cycleCheck.hasCycle) {
+        const titled = cycleCheck.cyclePath.map((id) => byId.get(id)?.title ?? id);
         res.status(400).json({
-          error: `Cannot approve: dependency cycle detected (${cycleCheck.cyclePath.join(' -> ')})`
+          error: `Cannot approve: dependency cycle (${titled.join(' → ')})`
         });
         return;
       }
@@ -195,47 +217,101 @@ export function createVoiceRouter(
       const snapshotSummary = `${parsed.data.changes.length} task change${parsed.data.changes.length === 1 ? '' : 's'}`;
       const undo = await extrasStore.createUndoSnapshot(snapshotSummary, existingTasks);
 
+      const deletes = parsed.data.changes.filter((ch) => ch.action === 'delete');
+      const updates = parsed.data.changes.filter((ch) =>
+        ['update', 'reschedule', 'remind', 'complete'].includes(ch.action)
+      );
+      const adds = parsed.data.changes.filter((ch) => ch.action === 'add');
+      const ordered = [...deletes, ...updates, ...adds];
+
+      const applied: Array<{ changeId: string; taskId: string; scheduledFor: string | null }> = [];
       let appliedCount = 0;
-      for (const ch of parsed.data.changes) {
-        if (ch.action === 'add') {
-          await taskRepo.createTask({
-            title: ch.title,
-            description: ch.description ?? null,
-            status: ch.status ?? 'todo',
-            priority: ch.priority ?? 'medium',
-            effortMinutes: ch.effortMinutes ?? null,
-            timeSlot: ch.timeSlot ?? null,
-            scheduledFor: ch.scheduledFor ?? null,
-            deadline: ch.deadline ?? null,
-            reminderOffsetMinutes: ch.reminderOffsetMinutes ?? null,
-            remindAt: ch.remindAt ?? null,
-            subtasks: ch.subtasks ?? [],
-            dependencyIds: ch.dependencyIds ?? []
-          });
-          appliedCount += 1;
-        } else if ((ch.action === 'reschedule' || ch.action === 'update') && ch.targetTaskId) {
-          const clear = new Set(ch.clearFields ?? []);
-          await taskRepo.updateTask(ch.targetTaskId, {
-            title: ch.title,
-            description: clear.has('description') ? ch.description : (ch.description ?? undefined),
-            status: ch.status,
-            priority: ch.priority,
-            effortMinutes: clear.has('effortMinutes') ? ch.effortMinutes : (ch.effortMinutes ?? undefined),
-            timeSlot: ch.timeSlot ?? undefined,
-            scheduledFor: clear.has('scheduledFor') ? ch.scheduledFor : (ch.scheduledFor ?? undefined),
-            deadline: clear.has('deadline') ? ch.deadline : (ch.deadline ?? undefined),
-            reminderOffsetMinutes: clear.has('reminder')
-              ? ch.reminderOffsetMinutes
-              : (ch.reminderOffsetMinutes ?? undefined),
-            remindAt: clear.has('reminder') ? ch.remindAt : (ch.remindAt ?? undefined),
-            subtasks: ch.subtasks,
-            dependencyIds: ch.dependencyIds
-          });
-          appliedCount += 1;
-        } else if (ch.action === 'delete' && ch.targetTaskId) {
-          await taskRepo.deleteTask(ch.targetTaskId);
-          appliedCount += 1;
+
+      try {
+        for (const ch of ordered) {
+          if (ch.action === 'add') {
+            const created = await taskRepo.createTask({
+              title: ch.title,
+              description: ch.description ?? null,
+              status: ch.status ?? 'todo',
+              priority: ch.priority ?? 'medium',
+              effortMinutes: ch.effortMinutes ?? null,
+              timeSlot: ch.timeSlot ?? null,
+              scheduledFor: ch.scheduledFor ?? null,
+              deadline: ch.deadline ?? null,
+              reminderOffsetMinutes: ch.reminderOffsetMinutes ?? null,
+              remindAt: ch.remindAt ?? null,
+              subtasks: ch.subtasks ?? [],
+              dependencyIds: ch.dependencyIds ?? []
+            });
+            applied.push({
+              changeId: ch.id,
+              taskId: created.id,
+              scheduledFor: created.scheduledFor
+            });
+            appliedCount += 1;
+          } else if (ch.action === 'remind' && ch.targetTaskId) {
+            const updated = await taskRepo.updateTask(ch.targetTaskId, {
+              reminderOffsetMinutes: ch.reminderOffsetMinutes,
+              remindAt: ch.remindAt
+            });
+            applied.push({
+              changeId: ch.id,
+              taskId: ch.targetTaskId,
+              scheduledFor: updated?.scheduledFor ?? null
+            });
+            appliedCount += 1;
+          } else if (ch.action === 'complete' && ch.targetTaskId) {
+            const updated = await taskRepo.updateTask(ch.targetTaskId, { status: 'done' });
+            applied.push({
+              changeId: ch.id,
+              taskId: ch.targetTaskId,
+              scheduledFor: updated?.scheduledFor ?? null
+            });
+            appliedCount += 1;
+          } else if ((ch.action === 'reschedule' || ch.action === 'update') && ch.targetTaskId) {
+            const clear = new Set(ch.clearFields ?? []);
+            const updated = await taskRepo.updateTask(ch.targetTaskId, {
+              title: ch.title,
+              description: clear.has('description') ? ch.description : (ch.description ?? undefined),
+              status: ch.status,
+              priority: ch.priority,
+              effortMinutes: clear.has('effortMinutes')
+                ? ch.effortMinutes
+                : (ch.effortMinutes ?? undefined),
+              timeSlot: ch.timeSlot ?? undefined,
+              scheduledFor: clear.has('scheduledFor') ? ch.scheduledFor : (ch.scheduledFor ?? undefined),
+              deadline: clear.has('deadline') ? ch.deadline : (ch.deadline ?? undefined),
+              reminderOffsetMinutes: clear.has('reminder')
+                ? ch.reminderOffsetMinutes
+                : (ch.reminderOffsetMinutes ?? undefined),
+              remindAt: clear.has('reminder') ? ch.remindAt : (ch.remindAt ?? undefined),
+              subtasks: ch.subtasks,
+              dependencyIds: ch.dependencyIds
+            });
+            applied.push({
+              changeId: ch.id,
+              taskId: ch.targetTaskId,
+              scheduledFor: updated?.scheduledFor ?? ch.scheduledFor ?? null
+            });
+            appliedCount += 1;
+          } else if (ch.action === 'delete' && ch.targetTaskId) {
+            await taskRepo.deleteTask(ch.targetTaskId);
+            applied.push({
+              changeId: ch.id,
+              taskId: ch.targetTaskId,
+              scheduledFor: null
+            });
+            appliedCount += 1;
+          }
         }
+      } catch (applyErr) {
+        await taskRepo.restoreTasksSnapshot(snapshotTasks);
+        res.status(500).json({
+          error: (applyErr as Error).message,
+          rolledBack: true
+        });
+        return;
       }
 
       await taskRepo.addActivity({
@@ -245,7 +321,7 @@ export function createVoiceRouter(
       });
 
       const summary = await taskRepo.getSummary();
-      res.json({ ok: true, appliedCount, undoId: undo.id, summary });
+      res.json({ ok: true, appliedCount, undoId: undo.id, summary, applied });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }

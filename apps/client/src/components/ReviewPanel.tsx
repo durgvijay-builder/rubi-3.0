@@ -24,7 +24,60 @@ interface ReviewPanelProps {
 function badgeClass(badge: ProposedChange['badge']): string {
   if (badge === 'New') return 'text-success border-success/30 bg-surface-muted';
   if (badge === 'Moved') return 'text-warning border-warning/30 bg-surface-muted';
+  if (badge === 'Reminder') return 'text-accent border-accent/30 bg-surface-muted';
+  if (badge === 'Done') return 'text-success border-success/30 bg-surface-muted';
+  if (badge === 'Priority') return 'text-warning border-warning/30 bg-surface-muted';
+  if (badge === 'Choose') return 'text-muted border-hairline-strong bg-surface-muted';
   return 'text-error border-error/30 bg-surface-muted';
+}
+
+function formatClock(iso: string | null | undefined): string {
+  if (!iso) return 'none';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'none';
+  return d.toLocaleString('en-IN', { hour: 'numeric', minute: '2-digit' });
+}
+
+function previousDiffLines(change: ProposedChange): string[] {
+  const prev = change.previous;
+  if (!prev) return [];
+  const lines: string[] = [];
+  if (
+    prev.scheduledFor !== undefined &&
+    (prev.scheduledFor ?? null) !== (change.scheduledFor ?? null)
+  ) {
+    lines.push(`${formatClock(prev.scheduledFor)} → ${formatClock(change.scheduledFor)}`);
+  }
+  if (prev.priority !== undefined && prev.priority !== change.priority) {
+    lines.push(`Priority: ${capitalize(prev.priority)} → ${capitalize(change.priority ?? 'medium')}`);
+  }
+  if (
+    prev.reminderOffsetMinutes !== undefined &&
+    prev.reminderOffsetMinutes !== change.reminderOffsetMinutes
+  ) {
+    const from =
+      prev.reminderOffsetMinutes == null ? 'none' : `${prev.reminderOffsetMinutes} min before`;
+    const to =
+      change.reminderOffsetMinutes == null
+        ? 'none'
+        : `${change.reminderOffsetMinutes} min before`;
+    lines.push(`Reminder: ${from} → ${to}`);
+  }
+  if (prev.status !== undefined && prev.status !== change.status) {
+    lines.push(`Status: ${prev.status} → ${change.status ?? 'todo'}`);
+  }
+  if (change.action === 'complete' || change.badge === 'Done') {
+    lines.push('Mark as done');
+  }
+  if (change.action === 'remind' || change.badge === 'Reminder') {
+    const offset = change.reminderOffsetMinutes ?? 0;
+    lines.push(`Remind ${offset} min before (${formatClock(change.remindAt)})`);
+  }
+  return lines;
+}
+
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 function formatIso(iso: string | null | undefined): string {
@@ -54,6 +107,8 @@ export function ReviewPanel({
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [subtaskDraft, setSubtaskDraft] = useState('');
+  const needsChoiceCount = changes.filter((change) => change.needsChoice).length;
+  const approveBlocked = approving || cycleCheck.hasCycle || needsChoiceCount > 0;
 
   return (
     <section
@@ -180,6 +235,62 @@ export function ReviewPanel({
                         </span>
                       )}
                     </div>
+                    {previousDiffLines(change).map((line) => (
+                      <p key={line} className="text-token-xs text-ink">
+                        {line}
+                      </p>
+                    ))}
+                    {change.needsChoice && (
+                      <div
+                        role="radiogroup"
+                        aria-label="Which task did you mean?"
+                        className="mt-2 space-y-2"
+                      >
+                        {change.needsChoice.candidates.map((candidate) => (
+                          <label
+                            key={candidate.id}
+                            className="flex items-center gap-2 text-token-sm text-ink"
+                          >
+                            <input
+                              type="radio"
+                              name={`choose-${change.id}`}
+                              checked={change.targetTaskId === candidate.id}
+                              onChange={() =>
+                                onUpdateChange(change.id, {
+                                  targetTaskId: candidate.id,
+                                  targetTaskTitle: candidate.title,
+                                  title: candidate.title,
+                                  scheduledFor: candidate.scheduledFor,
+                                  needsChoice: undefined,
+                                  badge:
+                                    change.action === 'delete'
+                                      ? 'Removed'
+                                      : change.action === 'complete'
+                                        ? 'Done'
+                                        : change.action === 'remind'
+                                          ? 'Reminder'
+                                          : change.editKind === 'priority'
+                                            ? 'Priority'
+                                            : 'Moved',
+                                  previous: {
+                                    scheduledFor: candidate.scheduledFor,
+                                    priority: change.priority,
+                                    reminderOffsetMinutes: change.reminderOffsetMinutes ?? null,
+                                    status: 'todo'
+                                  }
+                                })
+                              }
+                            />
+                            <span>
+                              {candidate.title}
+                              {candidate.scheduledFor
+                                ? ` · ${formatIso(candidate.scheduledFor)}`
+                                : ''}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
@@ -204,7 +315,7 @@ export function ReviewPanel({
                     </button>
                     <button
                       type="button"
-                      disabled={approving || cycleCheck.hasCycle}
+                      disabled={approveBlocked || Boolean(change.needsChoice)}
                       onClick={() => onApproveSingle(change)}
                       className="rubi-btn-primary h-control-sm px-3.5 text-token-xs inline-flex items-center gap-1"
                     >
@@ -346,12 +457,18 @@ export function ReviewPanel({
 
           <button
             type="button"
-            disabled={approving || cycleCheck.hasCycle}
+            disabled={approveBlocked}
+            aria-describedby={needsChoiceCount > 0 ? 'review-choose-hint' : undefined}
             onClick={onApproveAll}
             className="rubi-btn-primary h-control-md px-5 text-token-sm"
           >
             {approving ? 'Saving…' : 'Approve all'}
           </button>
+          {needsChoiceCount > 0 && (
+            <p id="review-choose-hint" className="w-full text-token-xs text-muted">
+              Pick a task for {needsChoiceCount} card{needsChoiceCount === 1 ? '' : 's'} first
+            </p>
+          )}
         </div>
       )}
     </section>
