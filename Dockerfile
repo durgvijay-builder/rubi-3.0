@@ -34,4 +34,5 @@ COPY --from=builder /app /app
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "pnpm --filter @rubi/server db:push && pnpm --filter @rubi/server db:seed && node apps/server/dist/index.js"]
+WORKDIR /app/apps/server
+CMD ["sh", "-c", "./node_modules/.bin/prisma db push --skip-generate && node dist/seed.js && node dist/index.js"]
