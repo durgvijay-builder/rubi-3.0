@@ -324,6 +324,26 @@ describe('@rubi/shared rules engine & transcript cleanup (M4)', () => {
     expect(grounded[0]?.targetTaskId).toBe('t1');
   });
 
+  it('marks DBMS assignment done without clearing its schedule or effort', () => {
+    const dbms = mockTask({
+      id: 'dbms',
+      title: 'DBMS assignment',
+      priority: 'medium',
+      effortMinutes: 60,
+      scheduledFor: '2026-12-01T04:30:00.000Z'
+    });
+    const { changes } = extractProposedChangesWithRules(
+      'Mark DBMS assignment done',
+      [dbms],
+      new Date('2026-11-30T14:30:00+05:30')
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.action).toBe('update');
+    expect(changes[0]?.status).toBe('done');
+    expect(changes[0]?.scheduledFor).toBe('2026-12-01T04:30:00.000Z');
+    expect(changes[0]?.effortMinutes).toBe(60);
+  });
+
   it('blocks batch approval when proposed dependencies introduce a cycle', () => {
     const existingWithDep: TaskDto[] = [
       { ...MOCK_TASKS[0], dependencyIds: ['t2'] },

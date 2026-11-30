@@ -214,17 +214,20 @@ export function createVoiceRouter(
           });
           appliedCount += 1;
         } else if ((ch.action === 'reschedule' || ch.action === 'update') && ch.targetTaskId) {
+          const clear = new Set(ch.clearFields ?? []);
           await taskRepo.updateTask(ch.targetTaskId, {
             title: ch.title,
-            description: ch.description,
+            description: clear.has('description') ? ch.description : (ch.description ?? undefined),
             status: ch.status,
             priority: ch.priority,
-            effortMinutes: ch.effortMinutes,
-            timeSlot: ch.timeSlot,
-            scheduledFor: ch.scheduledFor,
-            deadline: ch.deadline,
-            reminderOffsetMinutes: ch.reminderOffsetMinutes,
-            remindAt: ch.remindAt,
+            effortMinutes: clear.has('effortMinutes') ? ch.effortMinutes : (ch.effortMinutes ?? undefined),
+            timeSlot: ch.timeSlot ?? undefined,
+            scheduledFor: clear.has('scheduledFor') ? ch.scheduledFor : (ch.scheduledFor ?? undefined),
+            deadline: clear.has('deadline') ? ch.deadline : (ch.deadline ?? undefined),
+            reminderOffsetMinutes: clear.has('reminder')
+              ? ch.reminderOffsetMinutes
+              : (ch.reminderOffsetMinutes ?? undefined),
+            remindAt: clear.has('reminder') ? ch.remindAt : (ch.remindAt ?? undefined),
             subtasks: ch.subtasks,
             dependencyIds: ch.dependencyIds
           });

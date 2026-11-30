@@ -259,12 +259,16 @@ export function ReviewPanel({
                         step={5}
                         placeholder="Not set"
                         value={change.effortMinutes ?? ''}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const empty = e.target.value === '';
+                          const clearFields = empty
+                            ? Array.from(new Set([...(change.clearFields ?? []), 'effortMinutes' as const]))
+                            : (change.clearFields ?? []).filter((f) => f !== 'effortMinutes');
                           onUpdateChange(change.id, {
-                            effortMinutes:
-                              e.target.value === '' ? null : Math.max(5, Number(e.target.value) || 5)
-                          })
-                        }
+                            effortMinutes: empty ? null : Math.max(5, Number(e.target.value) || 5),
+                            clearFields
+                          });
+                        }}
                         className="rubi-input h-control-sm w-full px-2.5 text-token-sm tabular-nums"
                       />
                     </div>
@@ -307,12 +311,16 @@ export function ReviewPanel({
                         min={0}
                         max={1440}
                         value={change.reminderOffsetMinutes ?? ''}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const empty = e.target.value === '';
+                          const clearFields = empty
+                            ? Array.from(new Set([...(change.clearFields ?? []), 'reminder' as const]))
+                            : (change.clearFields ?? []).filter((f) => f !== 'reminder');
                           onUpdateChange(change.id, {
-                            reminderOffsetMinutes:
-                              e.target.value === '' ? null : Math.max(0, Number(e.target.value))
-                          })
-                        }
+                            reminderOffsetMinutes: empty ? null : Math.max(0, Number(e.target.value)),
+                            clearFields
+                          });
+                        }}
                         className="rubi-input h-control-sm w-full px-2.5 text-token-sm tabular-nums"
                       />
                     </div>

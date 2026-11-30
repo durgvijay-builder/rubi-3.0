@@ -36,6 +36,9 @@ describe('@rubi/shared ported domain logic', () => {
     expect(routeVoiceIntent('Physics lab report ko Friday sham 5 baje shift kar do')).toBe('reschedule');
     expect(routeVoiceIntent('Maths quiz ko delete kar do')).toBe('delete');
     expect(routeVoiceIntent('OS reading mark done')).toBe('command_done');
+    expect(routeVoiceIntent('Mark DBMS assignment done')).toBe('command_done');
+    expect(routeVoiceIntent('Gym ho gaya')).toBe('command_done');
+    expect(routeVoiceIntent('Lab record khatam')).toBe('command_done');
   });
 
   it('offers three recommended speech models and three decision models', () => {

@@ -21,6 +21,14 @@ export interface DictionaryWord {
 export const ProposedActionSchema = z.enum(['add', 'reschedule', 'update', 'delete']);
 export type ProposedAction = z.infer<typeof ProposedActionSchema>;
 
+export const ClearableFieldSchema = z.enum([
+  'scheduledFor',
+  'deadline',
+  'reminder',
+  'effortMinutes',
+  'description'
+]);
+
 export const ProposedChangeSchema = z.object({
   id: z.string(),
   action: ProposedActionSchema,
@@ -39,7 +47,9 @@ export const ProposedChangeSchema = z.object({
   subtasks: z.array(z.object({ title: z.string(), done: z.boolean().optional().default(false) })).optional().default([]),
   dependencyIds: z.array(z.string()).optional().default([]),
   status: z.enum(['todo', 'done']).optional(),
-  reason: z.string().optional()
+  reason: z.string().optional(),
+  /** When set, null for that field means "clear" on approve; otherwise null means leave unchanged. */
+  clearFields: z.array(ClearableFieldSchema).optional()
 });
 
 export type ProposedChange = z.infer<typeof ProposedChangeSchema>;
@@ -184,6 +194,12 @@ export function extractReminderOffsetMinutes(clause: string): number | null {
   }
 
   return null;
+}
+
+function clauseHasPriorityCue(clause: string): boolean {
+  return /\b(urgent|asap|abhi|immediately|bahut urgent|bohot urgent|zyada important|zyada zaroori|bahut important|high priority|more important|most important|kam important|kam zaroori|less important|low priority|not important|not so important|important|priority|later|optional|non-urgent)\b/i.test(
+    clause
+  );
 }
 
 function extractPriority(clause: string): TaskPriority {
@@ -813,6 +829,7 @@ export function groundProposedChanges(
             merged.push({ title: subtask.title, done: Boolean(subtask.done) });
           }
         }
+        const reason = change.reason ?? '';
         next = {
           ...change,
           action: 'update',
@@ -821,6 +838,16 @@ export function groundProposedChanges(
           targetTaskTitle: existing.title,
           title: existing.title,
           description: change.description ?? existing.description,
+          scheduledFor: change.scheduledFor ?? existing.scheduledFor,
+          deadline: change.deadline ?? existing.deadline,
+          timeSlot: change.timeSlot ?? existing.timeSlot,
+          effortMinutes: change.effortMinutes ?? existing.effortMinutes,
+          reminderOffsetMinutes: change.reminderOffsetMinutes ?? existing.reminderOffsetMinutes,
+          remindAt: change.remindAt ?? undefined,
+          priority: clauseHasPriorityCue(reason) || clauseHasPriorityCue(transcript)
+            ? change.priority ?? existing.priority
+            : existing.priority,
+          status: change.status,
           subtasks: merged
         };
       }

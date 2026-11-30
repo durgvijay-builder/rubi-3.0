@@ -149,7 +149,14 @@ export function routeVoiceIntent(utterance: string): VoiceIntentType {
   if (/\b(show tasks|dikhao|tasks dikhao|aaj ke tasks|list tasks|kya kaam hai)\b/i.test(clean)) {
     return 'command_show';
   }
-  if (/\b(mark done|complete kar|ho gaya|khatam kar|finish kar|tick kar|done mark kar)\b/i.test(clean)) {
+  if (
+    /\b(mark done|complete kar|ho gaya|khatam kar|finish kar|tick kar|done mark kar)\b/i.test(clean) ||
+    /\bmark\b.*\b(done|complete)\b/i.test(clean) ||
+    /\b(complete|completed|finished)\b/i.test(clean) ||
+    /\bkar (diya|liya)\b/i.test(clean) ||
+    /\bho gaya\b/i.test(clean) ||
+    /\bkhatam\b/i.test(clean)
+  ) {
     return 'command_done';
   }
   if (/\b(delete|remove|hata do|hata dena|cancel kar|drop kar|mat karo|nahi karna)\b/i.test(clean)) {

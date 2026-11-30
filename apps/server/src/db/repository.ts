@@ -326,7 +326,7 @@ export class InMemoryTaskRepository implements TaskRepository {
       description: input.description !== undefined ? input.description : existing.description,
       status: input.status ?? existing.status,
       priority: input.priority ?? existing.priority,
-      effortMinutes: input.effortMinutes ?? existing.effortMinutes,
+      effortMinutes: input.effortMinutes !== undefined ? input.effortMinutes : existing.effortMinutes,
       timeSlot: input.timeSlot !== undefined ? input.timeSlot : existing.timeSlot,
       scheduledFor: nextScheduled,
       deadline: nextDeadline,
@@ -688,7 +688,7 @@ export class PrismaTaskRepository implements TaskRepository {
           description: input.description !== undefined ? input.description : undefined,
           status: input.status ?? undefined,
           priority: input.priority ?? undefined,
-          effortMinutes: input.effortMinutes ?? undefined,
+          effortMinutes: input.effortMinutes !== undefined ? input.effortMinutes : undefined,
           timeSlot: input.timeSlot !== undefined ? input.timeSlot : undefined,
           scheduledFor:
             input.scheduledFor !== undefined

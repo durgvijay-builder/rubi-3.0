@@ -291,4 +291,123 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       server.close();
     }
   });
+
+  it('approving mark-done keeps the schedule and drops the open-task count', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    const created = await taskRepo.createTask({
+      title: 'DBMS assignment',
+      status: 'todo',
+      priority: 'medium',
+      effortMinutes: 60,
+      scheduledFor: '2026-12-01T04:30:00.000Z',
+      subtasks: [],
+      dependencyIds: []
+    });
+    const before = await taskRepo.getSummary();
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      const understandRes = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: 'Mark DBMS assignment done' })
+      });
+      expect(understandRes.status).toBe(200);
+      const understood = (await understandRes.json()) as UnderstandResponseDto;
+      expect(understood.changes).toHaveLength(1);
+      expect(understood.changes[0]?.status).toBe('done');
+      expect(understood.changes[0]?.scheduledFor).toBe(created.scheduledFor);
+
+      const approveRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ changes: understood.changes })
+      });
+      expect(approveRes.status).toBe(200);
+      const approved = (await approveRes.json()) as { summary: { totalTasks: number } };
+      const updated = await taskRepo.getTask(created.id);
+      expect(updated?.status).toBe('done');
+      expect(updated?.scheduledFor).toBe(created.scheduledFor);
+      expect(approved.summary.totalTasks).toBe(before.totalTasks - 1);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('treats null schedule as unchanged unless clearFields asks to clear it', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    const created = await taskRepo.createTask({
+      title: 'Keep schedule',
+      status: 'todo',
+      priority: 'medium',
+      effortMinutes: 30,
+      scheduledFor: '2026-12-01T04:30:00.000Z',
+      subtasks: [],
+      dependencyIds: []
+    });
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      const keepRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_keep',
+              action: 'update',
+              badge: 'Moved',
+              targetTaskId: created.id,
+              targetTaskTitle: created.title,
+              title: created.title,
+              priority: 'high',
+              scheduledFor: null,
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      expect(keepRes.status).toBe(200);
+      expect((await taskRepo.getTask(created.id))?.scheduledFor).toBe(created.scheduledFor);
+
+      const clearRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_clear',
+              action: 'update',
+              badge: 'Moved',
+              targetTaskId: created.id,
+              targetTaskTitle: created.title,
+              title: created.title,
+              priority: 'high',
+              scheduledFor: null,
+              clearFields: ['scheduledFor'],
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      expect(clearRes.status).toBe(200);
+      expect((await taskRepo.getTask(created.id))?.scheduledFor).toBeNull();
+    } finally {
+      server.close();
+    }
+  });
 });
