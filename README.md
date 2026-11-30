@@ -90,6 +90,22 @@ Home, Tasks and Review show **Total tasks** and **Total time** (the sum of each 
 
 The first transcription or the first decision after **Use** loads the file, so that one takes longer. On the next server start, a downloaded speech or decision model that is already in use is selected again when its file and program are still there.
 
+## How R.U.B.I. understands you
+
+The keyless default is a rule-based Hinglish pipeline: **normalize → split → intent → extract**. It runs offline and needs no API key.
+
+Common commands (add, move, remind, complete, delete, priority) become review cards. An unclear clause becomes a **Check** card you can edit or dismiss.
+
+Free-form Hindi or Hinglish that those rules do not cover: on **Models**, download **Qwen 2.5 7B** (recommended) or **Gemma 3 4B** (low RAM), or add a cloud key. Setup is in [Use a local model](docs/LOCAL_MODELS.md).
+
+Speech language: **Hinglish (en-IN)** is recommended (Settings → Language → Hinglish). Hindi (`hi-IN`) returns Devanagari, which R.U.B.I. converts automatically before it reads the sentence.
+
+## Known limits
+
+- Rules do not understand arbitrary paraphrases.
+- Devanagari transliteration is rule-based.
+- Model quality depends on the model.
+
 ## Local Development
 
 ```bash
@@ -140,16 +156,29 @@ Only pure domain logic was ported from `durgvijay-builder/rubi-2.0` into `packag
 
 All UI, backend routes, Prisma schema, provider catalog, transcript clean-up, fuzzy task matcher, Undo snapshots, Settings, and Guided Tour are newly written for R.U.B.I. 3.0.
 
-## Demo Script
+## Demo
 
-1. Start with `docker compose up --build` and open `http://localhost:3000` when the app is healthy.
-2. Step through or skip the first-launch **Guided Tour** (replayable under **Settings → Take the tour**).
-3. On **Home**, press **Use sample sentence**.
-4. Review shows `New`, `Moved`, and `Removed` cards plus **Total tasks** and **Total time**. Approve all.
-5. The Home summary updates, and **Undo** is available for 10 seconds.
-6. Type `Gym ko kal sham 6 baje shift kar do`, then `Remind me about Lab record 30 minutes before`, then `Make OS reading high priority`. Each shows its own card type (`Moved`, `Reminder`, `Priority`).
-7. Type `Add chemistry notes tomorrow at 6 pm for 1 hour. Add biology notes tomorrow at 6 pm for 1 hour.`, then use **Move to** the next free slot on one card.
-8. Open **Tasks** / **Models** / **Settings** as needed. Fresh defaults are **Browser speech** and **Rules** (no keys).
+Use Chrome. On **Settings**, set Language to **Hinglish (recommended)** (`en-IN`). On **Models**, leave task understanding on **Rules** (the fresh default, no key). Open the app at `http://localhost:3000` after `docker compose up --build`, or use `pnpm dev`.
+
+The seed already has Lab record and ML test preparation. Add a task named **Gym** for today at 7:00 pm before the Gym lines. Discard the sample review so ML test preparation stays on the list.
+
+1. On **Home**, press **Use sample sentence**:
+
+   `Aaj dost ka birthday hai, non-urgent tasks kal pe shift kar do. ML test next month hai, toh uski prep hata do. Maths for ML assignment add karo, kal raat 9 baje tak, do ghante ka kaam, do ghante pehle yaad dilana. DSA practice bhi add karo, ek ghanta.`
+
+   Review shows `New`, `Moved`, and `Removed` cards plus **Total tasks** and **Total time**. The line under the heading starts with `Rules:`. Discard it.
+2. Type these sentences one at a time, and discard each review before the next. Spoken days follow today's clock.
+
+   | Row | Type this | Review |
+   | :--- | :--- | :--- |
+   | 1 | Okay can you schedule task for physics revision kal shaam ko 7 baje | `New` Physics revision, tomorrow evening at 7:00 |
+   | 3 | Gym ko parso shift kar do aur lab record ka reminder ek ghanta pehle laga do | `Moved` Gym to the day after tomorrow at 7:00 pm; `Reminder` on Lab record, 1 hour before |
+   | 9 | Mujhe yaad dilana ki kal subah 8 baje medicine leni hai | `New` Medicine, tomorrow at 8:00, with a reminder |
+   | 14 | ML test prep cancel karo, uski jagah project report likhni hai kal | `Removed` ML test preparation and `New` Project report for tomorrow |
+   | 12 | Aaj raat 9 baje Python practice aur 9 baje hi DSA practice bhi | Two `New` cards at 9:00 tonight, with a clash warning |
+
+3. Type one junk line, `okay so um`. Review shows a **Check** card (`Didn't understand`).
+4. If Qwen 2.5 7B is installed: **Models → Task understanding → On this computer → Use** on **Qwen 2.5 7B Instruct (Hindi/Hinglish)**. Repeat row 6: `So basically I need to finish OS notes by Thursday and also the gym thing move it to 8 pm`. The Review line changes from `Rules:` to `Qwen 2.5 7B Instruct (Hindi/Hinglish):`. If the file is not installed, Rules stays in use.
 
 ## Voice commands
 

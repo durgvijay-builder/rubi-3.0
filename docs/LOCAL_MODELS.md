@@ -4,7 +4,7 @@ Home, Tasks and Review show Total tasks and Total time (the sum of each open tas
 
 ## A. Docker (judges)
 
-Downloaded models do **not** run inside the Docker image. The `node:20-alpine` app container has no Ollama, Python, ffmpeg, or transcribe.cpp. For a one-command demo use:
+Downloaded models run with `pnpm dev` on the computer that has the file and Ollama. The `node:20-alpine` app container has no Ollama, Python, ffmpeg, or transcribe.cpp. In Docker, set `OLLAMA_BASE_URL` and `LOCAL_LLM_URL` to an Ollama process already running on the host. For a one-command demo use:
 
 - Browser speech + Rules (defaults, no keys), or
 - a cloud key on the Models page, or
@@ -29,13 +29,13 @@ winget install --id Ollama.Ollama -e --accept-source-agreements --accept-package
 
 Quit and reopen the terminal, then `ollama --version`. Start the app with `pnpm dev`. Open **Models → Task understanding → On this computer**, **Download**, then **Use**. R.U.B.I. registers the file with Ollama as `rubi-<id>`. If Ollama is not running, **Rules** stays in use.
 
-Hindi and Hinglish downloads:
+Hindi and Hinglish downloads. A 6 GB GPU can run the Q4_K_M files below with a 4096 context. Llama 3.1 8B is tight on 6 GB; use that context length or partial CPU offload. The app leaves the Ollama tags alone. When Ollama is already running, pull an equivalent yourself:
 
-- Qwen2.5 by Alibaba Cloud (Apache-2.0)
-- Built with Llama
-- Gemma is provided under the Gemma Terms of Use
-
-If Ollama is already running, you can pull an equivalent yourself. R.U.B.I. does not pull these:
+| Model | Download size | License line | 6 GB GPU | Ollama tag |
+| :--- | :--- | :--- | :--- | :--- |
+| Qwen 2.5 7B Instruct | 4,683,074,240 bytes (~4.4 GB), Q4_K_M | Qwen2.5 by Alibaba Cloud (Apache-2.0) | Yes. Weights are about 4.7 GB. Context 4096. | `qwen2.5:7b` (~4.7 GB) |
+| Llama 3.1 8B Instruct | 4,920,739,232 bytes (~4.6 GB), Q4_K_M | Built with Llama | Tight. Context 4096, or partial CPU offload. | `llama3.1:8b` (~4.9 GB) |
+| Gemma 3 4B | 2,489,757,856 bytes (~2.3 GB), Q4_K_M | Gemma is provided under the Gemma Terms of Use | Yes, comfortable. | `gemma3:4b` (~3.3 GB) |
 
 ```powershell
 ollama pull qwen2.5:7b
@@ -57,6 +57,8 @@ tar -xf apps\server\data\bin\transcribe_cpp.whl -C apps\server\data\bin\whl
 ```
 
 Open **Models → Speech to text → On this computer**, **Download**, then **Use**. The mic is sent as raw 16 kHz mono audio.
+
+**Translate speech to English** (Models, on a connected speech provider) sends audio through Whisper's translations endpoint. It applies to a local speech server, OpenAI Whisper models, and Groq `whisper-large-v3`. On Groq, turbo falls back to `whisper-large-v3`. A downloaded speech file that supports translation shows **Translate to English** on its card.
 
 Optional overrides if programs are not in the normal place:
 
