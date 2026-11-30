@@ -1,5 +1,34 @@
 # Notes
 
+## Unseen baseline (before)
+
+Branch `hinglish-pipeline` tip after Phase 0 fixtures. Pipeline:
+`cleanTranscript` → `extractProposedChangesWithRules` → `limitEffortToSpokenWords` →
+`groundProposedChanges` → `applySpokenReminders` → `annotateConflicts`.
+`UNSEEN_REF = 2026-12-01T09:00:00+05:30`, four mock tasks.
+
+| # | Result (honest) | vs expected |
+|---|---|---|
+| 1 | add "Physics revision" Wed 2 Dec 19:00 | OK title+time |
+| 2 | no cards | FAIL (Devanagari DBMS) |
+| 3 | remind Lab record offset 60 only | PARTIAL (Gym shift missing) |
+| 4 | add "Teen baje Rahul call" Wed 09:00 | FAIL title+time; no Market |
+| 5 | add "Room saaf" Sun 09:00 + Sat 21:00 remind | PARTIAL title; reminder OK |
+| 6 | add "Basically I need to finish OS notes" + Gym→20:00 | PARTIAL junk title; Gym OK |
+| 7 | no cards (cmd none) | FAIL (should complete DBMS) |
+| 8 | Lab record priority high | OK |
+| 9 | add "Mujhe" Wed 08:00 remind | FAIL junk title |
+| 10 | next_task(t1) Lab record | OK |
+| 11 | Gym → Tue 20:00 | OK |
+| 12 | one card "Python practice aur hi DSA practice" | FAIL (need two + clash) |
+| 13 | no cards | FAIL |
+| 14 | update ML test prep (not delete + Project report) | FAIL |
+| 15 | no cards | FAIL (Devanagari yoga) |
+
+Fully correct: #1 (title+schedule), #8, #10, #11. Better than `main` 8027934 on #1/#8/#11; still fails Devanagari (#2,#15) and multi-intent (#3,#4,#12,#14).
+
+Pre-Phase-0 gate: `pnpm build`/`typecheck`/`test` green (shared 60, server 14, client 5). Docker `healthy`, KEYLESS_OK (browser-speech + Rules), ATTRIBUTION_CLEAN, branch `hinglish-pipeline` local only.
+
 ## Brief discrepancies
 
 - Phase 0/1 line numbers matched base commit `8027934`.
