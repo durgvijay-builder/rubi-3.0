@@ -48,15 +48,74 @@ export interface ResolvedDateTime {
   matchedAnchor?: string;
 }
 
+const WEEKDAY_NAMES: Array<{ dow: number; pattern: RegExp }> = [
+  { dow: 0, pattern: /\b(sunday|sun|ravivar|raviwar|itvaar|itwar|रविवार)\b/i },
+  { dow: 1, pattern: /\b(monday|mon|somvar|somvaar|somwar|सोमवार)\b/i },
+  { dow: 2, pattern: /\b(tuesday|tue|tues|mangalvar|mangalwar|मंगलवार)\b/i },
+  { dow: 3, pattern: /\b(wednesday|wed|budhvar|budhwar|बुधवार)\b/i },
+  { dow: 4, pattern: /\b(thursday|thu|thurs|guruvar|guruwar|brihaspativar|गुरुवार)\b/i },
+  { dow: 5, pattern: /\b(friday|fri|shukravar|shukrawar|शुक्रवार)\b/i },
+  { dow: 6, pattern: /\b(saturday|sat|shanivar|shaniwar|शनिवार)\b/i }
+];
+
+const WEEKDAY_ALT =
+  'sunday|sun|monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thurs|friday|fri|saturday|sat|somvar|somvaar|somwar|mangalvar|mangalwar|budhvar|budhwar|guruvar|guruwar|brihaspativar|shukravar|shukrawar|shanivar|shaniwar|ravivar|raviwar|itvaar|itwar|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार';
+
+/** Shared schedule cue: days, anchors, clocks, weekdays, next week. */
+export const DATE_CUE = new RegExp(
+  String.raw`\b(aaj|today|kal|tomorrow|parso|parson|day after tomorrow|next week|agle hafte|subah|savere|morning|dopahar|afternoon|shaam|sham|evening|raat|tonight|night|(?:next|agle)\s+(?:${WEEKDAY_ALT})|${WEEKDAY_ALT}|\d{1,2}(?::\d{2})?\s*(?:am|pm|baje))\b`,
+  'i'
+);
+
+function findWeekday(text: string): { dow: number; forceFuture: boolean } | null {
+  const nextWeekday = text.match(
+    new RegExp(String.raw`\b(?:next|agle)\s+(${WEEKDAY_ALT})\b`, 'i')
+  );
+  if (nextWeekday) {
+    for (const entry of WEEKDAY_NAMES) {
+      if (entry.pattern.test(nextWeekday[1] ?? '')) {
+        return { dow: entry.dow, forceFuture: true };
+      }
+    }
+  }
+  for (const entry of WEEKDAY_NAMES) {
+    if (entry.pattern.test(text)) return { dow: entry.dow, forceFuture: false };
+  }
+  return null;
+}
+
+function sameLocalDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function slotFromHour(hour: number): string {
+  if (hour < 12) return 'Morning';
+  if (hour < 17) return 'Afternoon';
+  if (hour < 20) return 'Evening';
+  return 'Night';
+}
+
 export function resolveHinglishDateTime(
   text: string,
   referenceDate: Date = new Date()
 ): ResolvedDateTime {
   const lower = text.toLowerCase();
   const target = new Date(referenceDate.getTime());
+  const weekday = findWeekday(lower);
+  const nextWeek = /\b(next week|agle hafte)\b/i.test(lower);
 
-  // Day offset detection (aaj, kal, parso)
-  if (/\b(parso|parson|day after tomorrow)\b/i.test(lower)) {
+  if (weekday) {
+    const refDow = referenceDate.getDay();
+    let delta = (weekday.dow - refDow + 7) % 7;
+    if (weekday.forceFuture && delta === 0) delta = 7;
+    target.setDate(referenceDate.getDate() + delta);
+  } else if (nextWeek) {
+    target.setDate(target.getDate() + 7);
+  } else if (/\b(parso|parson|day after tomorrow)\b/i.test(lower)) {
     target.setDate(target.getDate() + 2);
   } else if (/\b(kal|tomorrow)\b/i.test(lower)) {
     target.setDate(target.getDate() + 1);
@@ -80,6 +139,8 @@ export function resolveHinglishDateTime(
       break;
     }
   }
+
+  let setClock = false;
   if (clockMatch && (clockMatch[3] || clockMatch[2])) {
     let hour = parseInt(clockMatch[1], 10);
     const minute = clockMatch[2] ? parseInt(clockMatch[2], 10) : 0;
@@ -101,35 +162,37 @@ export function resolveHinglishDateTime(
         } else if (matchedAnchor.timeSlotLabel === 'Night' && hour === 12) {
           hour = 0;
         }
-      } else if (hour >= 1 && hour <= 6) {
+      } else if (hour >= 1 && hour <= 10) {
+        // Bare "7 baje" usually means evening; "11 baje" stays morning.
         hour += 12;
       }
     }
     target.setHours(hour, minute, 0, 0);
+    setClock = true;
   } else if (matchedAnchor) {
     target.setHours(matchedAnchor.defaultHour, matchedAnchor.defaultMinute, 0, 0);
+    setClock = true;
+  } else if (sameLocalDay(target, referenceDate)) {
+    target.setHours(referenceDate.getHours() + 1, referenceDate.getMinutes(), 0, 0);
+    setClock = true;
   } else {
-    target.setHours(target.getHours() + 1);
+    target.setHours(9, 0, 0, 0);
+    setClock = true;
   }
 
+  // Plain weekday on today: if the clock is not still in the future, jump one week.
+  if (weekday && !weekday.forceFuture && !nextWeek && sameLocalDay(target, referenceDate)) {
+    if (target.getTime() <= referenceDate.getTime()) {
+      target.setDate(target.getDate() + 7);
+    }
+  }
+
+  void setClock;
   const rounded = roundToNearest15Minutes(target);
   const clockNamedMeridian = Boolean(clockMatch && /^(am|pm)$/i.test(clockMatch[3] || ''));
   const timeSlot = clockNamedMeridian
-    ? rounded.getHours() < 12
-      ? 'Morning'
-      : rounded.getHours() < 17
-        ? 'Afternoon'
-        : rounded.getHours() < 20
-          ? 'Evening'
-          : 'Night'
-    : (matchedAnchor?.timeSlotLabel ??
-      (rounded.getHours() < 12
-        ? 'Morning'
-        : rounded.getHours() < 17
-          ? 'Afternoon'
-          : rounded.getHours() < 20
-            ? 'Evening'
-            : 'Night'));
+    ? slotFromHour(rounded.getHours())
+    : (matchedAnchor?.timeSlotLabel ?? slotFromHour(rounded.getHours()));
 
   return {
     isoDate: rounded.toISOString(),
