@@ -1,14 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import {
   cleanTranscript,
+  cleanTitle,
   extractProposedChangesWithRules,
   groundProposedChanges,
+  matchTask,
   preferRulesTasks,
+  resolveHinglishDateTime,
   SAMPLE_VOICE_SENTENCE,
   validateBatchDependencies,
   type ProposedChange,
   type TaskDto
 } from './index.js';
+
+const REF = new Date('2026-12-01T09:00:00+05:30');
+
+function ist(iso: string | null | undefined): string {
+  if (!iso) return '';
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).format(new Date(iso));
+}
 
 function mockTask(
   partial: Pick<TaskDto, 'id' | 'title' | 'priority' | 'effortMinutes' | 'scheduledFor'> &
@@ -364,5 +382,287 @@ describe('@rubi/shared rules engine & transcript cleanup (M4)', () => {
       }
     ]);
     expect(check.hasCycle).toBe(true);
+  });
+});
+
+const PHASE1_TASKS: TaskDto[] = [
+  mockTask({
+    id: 't1',
+    title: 'Lab record',
+    priority: 'medium',
+    effortMinutes: 45,
+    timeSlot: 'Evening',
+    scheduledFor: '2026-12-01T12:30:00.000Z',
+    deadline: '2026-12-01T15:30:00.000Z'
+  }),
+  mockTask({
+    id: 't2',
+    title: 'ML test preparation',
+    priority: 'low',
+    effortMinutes: 90,
+    timeSlot: 'Afternoon',
+    scheduledFor: '2026-12-03T11:30:00.000Z'
+  }),
+  mockTask({
+    id: 't3',
+    title: 'DBMS assignment',
+    priority: 'medium',
+    effortMinutes: 60,
+    timeSlot: 'Morning',
+    scheduledFor: '2026-12-02T04:30:00.000Z',
+    deadline: '2026-12-03T18:29:00.000Z'
+  }),
+  mockTask({
+    id: 't4',
+    title: 'Gym',
+    priority: 'medium',
+    effortMinutes: 60,
+    timeSlot: 'Evening',
+    scheduledFor: '2026-12-01T13:30:00.000Z'
+  }),
+  mockTask({
+    id: 't5',
+    title: 'Maths for ML assignment',
+    priority: 'high',
+    effortMinutes: 120,
+    timeSlot: 'Night',
+    scheduledFor: '2026-12-02T15:30:00.000Z',
+    deadline: '2026-12-02T15:30:00.000Z'
+  })
+];
+
+describe('Phase 1 parser correctness', () => {
+  it('does not match call-mom reminder against Maths for ML assignment', () => {
+    expect(matchTask('Remind me to call mom tonight at 9 pm', PHASE1_TASKS).kind).toBe('none');
+  });
+
+  it('returns ambiguous for Delete physics with two physics tasks', () => {
+    const tasks = [
+      mockTask({ id: 'p1', title: 'Physics lab', priority: 'medium', effortMinutes: 30, scheduledFor: '2026-12-01T12:30:00.000Z' }),
+      mockTask({ id: 'p2', title: 'Physics revision', priority: 'medium', effortMinutes: 30, scheduledFor: '2026-12-01T14:30:00.000Z' })
+    ];
+    const result = matchTask('Delete physics', tasks);
+    expect(result.kind).toBe('ambiguous');
+    if (result.kind === 'ambiguous') {
+      expect(result.candidates.map((t) => t.title).sort()).toEqual(['Physics lab', 'Physics revision']);
+    }
+  });
+
+  it('matches Gym, Lab record typo, and ML test prep', () => {
+    expect(matchTask('Gym hata do', PHASE1_TASKS)).toMatchObject({ kind: 'match', task: { id: 't4' } });
+    expect(matchTask('Lab recrd shift kar do', PHASE1_TASKS)).toMatchObject({
+      kind: 'match',
+      task: { id: 't1' }
+    });
+    expect(matchTask('ML test prep hata do', PHASE1_TASKS)).toMatchObject({
+      kind: 'match',
+      task: { id: 't2' }
+    });
+  });
+
+  it('adds Call mom from remind-me-to with no existing match', () => {
+    const { changes } = extractProposedChangesWithRules(
+      'Remind me to call mom tonight at 9 pm',
+      PHASE1_TASKS,
+      REF
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.action).toBe('add');
+    expect(changes[0]?.title).toBe('Call mom');
+    expect(ist(changes[0]?.scheduledFor)).toContain('01 Dec');
+    expect(ist(changes[0]?.scheduledFor)).toContain('21:00');
+    expect(changes[0]?.reminderOffsetMinutes).toBe(0);
+  });
+
+  it('keeps one Call mom card when add and remind-before are spoken together', () => {
+    const { changes } = extractProposedChangesWithRules(
+      'Add call mom at 9 pm and remind me 10 minutes before',
+      PHASE1_TASKS,
+      REF
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.title).toBe('Call mom');
+    expect(changes[0]?.reminderOffsetMinutes).toBe(10);
+    expect(ist(changes[0]?.scheduledFor)).toContain('21:00');
+  });
+
+  it('sets a Gym reminder ten minutes before start', () => {
+    const { changes } = extractProposedChangesWithRules(
+      'Gym ke liye 10 minute pehle yaad dilana',
+      PHASE1_TASKS,
+      REF
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.targetTaskId).toBe('t4');
+    expect(changes[0]?.reminderOffsetMinutes).toBe(10);
+    expect(ist(changes[0]?.remindAt)).toContain('18:50');
+  });
+
+  it('warns when a reminder falls after the task start', () => {
+    const withDsa = [
+      ...PHASE1_TASKS,
+      mockTask({
+        id: 'dsa',
+        title: 'DSA practice',
+        priority: 'medium',
+        effortMinutes: 60,
+        scheduledFor: '2026-12-01T12:30:00.000Z'
+      })
+    ];
+    const { changes } = extractProposedChangesWithRules(
+      'Remind me about DSA practice tomorrow at 9 am',
+      withDsa,
+      REF
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.targetTaskId).toBe('dsa');
+    expect(ist(changes[0]?.remindAt)).toContain('02 Dec');
+    expect(ist(changes[0]?.remindAt)).toContain('09:00');
+    expect(changes[0]?.reason).toContain('Reminder is after the task starts');
+  });
+
+  it('resolves English and Hinglish weekdays', () => {
+    expect(ist(resolveHinglishDateTime('Friday 5 pm', REF).isoDate)).toContain('04 Dec');
+    expect(ist(resolveHinglishDateTime('Friday 5 pm', REF).isoDate)).toContain('17:00');
+    expect(ist(resolveHinglishDateTime('shukravar sham 5 baje', REF).isoDate)).toContain('17:00');
+    expect(ist(resolveHinglishDateTime('Tuesday 6 pm', REF).isoDate)).toContain('01 Dec');
+    expect(ist(resolveHinglishDateTime('Tuesday 6 pm', REF).isoDate)).toContain('18:00');
+    expect(ist(resolveHinglishDateTime('Tuesday 8 am', REF).isoDate)).toContain('08 Dec');
+    expect(ist(resolveHinglishDateTime('next Tuesday 6 pm', REF).isoDate)).toContain('08 Dec');
+    expect(ist(resolveHinglishDateTime('next Tuesday 6 pm', REF).isoDate)).toContain('18:00');
+  });
+
+  it('adds Physics notes on Somvar at 09:00', () => {
+    const { changes } = extractProposedChangesWithRules(
+      'Somvar ko physics notes banana hai',
+      [],
+      REF
+    );
+    expect(changes[0]?.title).toBe('Physics notes');
+    expect(ist(changes[0]?.scheduledFor)).toContain('07 Dec');
+    expect(ist(changes[0]?.scheduledFor)).toContain('09:00');
+  });
+
+  it('reschedules DBMS assignment to Friday 5 pm', () => {
+    const { changes } = extractProposedChangesWithRules(
+      'Reschedule DBMS assignment to Friday 5 pm',
+      PHASE1_TASKS,
+      REF
+    );
+    expect(changes[0]?.action).toBe('reschedule');
+    expect(changes[0]?.targetTaskId).toBe('t3');
+    expect(ist(changes[0]?.scheduledFor)).toContain('04 Dec');
+    expect(ist(changes[0]?.scheduledFor)).toContain('17:00');
+  });
+
+  it('cleans titles while keeping schedule and reminder fields', () => {
+    const { changes } = extractProposedChangesWithRules(
+      'Kal subah 9 baje DBMS assignment submit karna hai, ek ghanta pehle yaad dilana',
+      [],
+      REF
+    );
+    expect(changes[0]?.title).toBe('DBMS assignment');
+    expect(ist(changes[0]?.scheduledFor)).toContain('02 Dec');
+    expect(ist(changes[0]?.scheduledFor)).toContain('09:00');
+    expect(changes[0]?.reminderOffsetMinutes).toBe(60);
+    expect(changes[0]?.effortMinutes ?? null).toBeNull();
+
+    expect(cleanTitle('Aaj shaam 6 baje gym jaana hai')).toBe('Gym');
+    expect(cleanTitle('Add call mom at 9 pm')).toBe('Call mom');
+    expect(cleanTitle('Somvar ko physics notes banana hai')).toBe('Physics notes');
+
+    const groceries = extractProposedChangesWithRules(
+      'Add buy groceries tomorrow at 6 pm for 30 minutes',
+      [],
+      REF
+    ).changes[0];
+    expect(groceries?.title).toBe('Buy groceries');
+    expect(groceries?.effortMinutes).toBe(30);
+  });
+
+  it('adds Hinglish tasks from date cue plus action verb', () => {
+    expect(
+      extractProposedChangesWithRules('Aaj shaam 6 baje gym jaana hai', [], REF).changes[0]
+    ).toMatchObject({ title: 'Gym', action: 'add' });
+    expect(
+      ist(
+        extractProposedChangesWithRules('Aaj shaam 6 baje gym jaana hai', [], REF).changes[0]
+          ?.scheduledFor
+      )
+    ).toContain('18:00');
+
+    const corrected = extractProposedChangesWithRules(
+      cleanTranscript('Um matlab kal 5 baje nahi 7 baje gym jaana hai'),
+      [],
+      REF
+    ).changes[0];
+    expect(corrected?.title).toBe('Gym');
+    expect(ist(corrected?.scheduledFor)).toContain('02 Dec');
+    expect(ist(corrected?.scheduledFor)).toContain('19:00');
+
+    const doctor = extractProposedChangesWithRules(
+      'Kal 11 baje doctor se milna hai',
+      [],
+      REF
+    ).changes[0];
+    expect(doctor?.title.toLowerCase().startsWith('doctor')).toBe(true);
+    expect(ist(doctor?.scheduledFor)).toContain('11:00');
+
+    expect(extractProposedChangesWithRules('cancel karo', [], REF).changes).toHaveLength(0);
+  });
+
+  it('keeps the deadline on reschedule and warns when start is after it', () => {
+    const { changes } = extractProposedChangesWithRules(
+      'Lab record ko kal sham 6 baje shift kar do',
+      PHASE1_TASKS,
+      REF
+    );
+    expect(changes[0]?.targetTaskId).toBe('t1');
+    expect(ist(changes[0]?.scheduledFor)).toContain('02 Dec');
+    expect(ist(changes[0]?.scheduledFor)).toContain('18:00');
+    expect(changes[0]?.deadline).toBe('2026-12-01T15:30:00.000Z');
+    expect(changes[0]?.reason).toContain('Starts after its deadline');
+  });
+
+  it('updates priority only for spoken priority edits', () => {
+    for (const line of [
+      'Make gym high priority',
+      'Gym ko high priority kar do',
+      'Gym zyada important hai'
+    ]) {
+      const { changes } = extractProposedChangesWithRules(line, PHASE1_TASKS, REF);
+      expect(changes).toHaveLength(1);
+      expect(changes[0]?.targetTaskId).toBe('t4');
+      expect(changes[0]?.priority).toBe('high');
+      expect(changes[0]?.scheduledFor).toBe(PHASE1_TASKS[3].scheduledFor);
+      expect(changes[0]?.effortMinutes).toBe(60);
+    }
+    const low = extractProposedChangesWithRules(
+      'Lab record low priority kar do',
+      PHASE1_TASKS,
+      REF
+    ).changes[0];
+    expect(low?.priority).toBe('low');
+    expect(low?.targetTaskId).toBe('t1');
+  });
+
+  it('applies clock-only and day-only edits relative to the task', () => {
+    const clock = extractProposedChangesWithRules(
+      'Change DBMS assignment time to 7 pm',
+      PHASE1_TASKS,
+      REF
+    ).changes[0];
+    expect(clock?.targetTaskId).toBe('t3');
+    expect(ist(clock?.scheduledFor)).toContain('02 Dec');
+    expect(ist(clock?.scheduledFor)).toContain('19:00');
+
+    const day = extractProposedChangesWithRules(
+      'DBMS assignment parso kar do',
+      PHASE1_TASKS,
+      REF
+    ).changes[0];
+    expect(day?.targetTaskId).toBe('t3');
+    expect(ist(day?.scheduledFor)).toContain('03 Dec');
+    expect(ist(day?.scheduledFor)).toContain('10:00');
   });
 });
