@@ -515,11 +515,10 @@ export function normalizeNumbers(text: string): string {
 /** Repair common STT clock damage before Rules/LLM see the line. */
 export function repairSttClockTokens(text: string): string {
   let out = text;
-  // "at eight am" → "at at em" / "at at am"
+  // "at eight am" → "at at em" / "at at am" (eight misheard as a second "at")
   out = out.replace(/\bat\s+at\s+(?:em|am)\b/gi, 'at 8 am');
   out = out.replace(/\bat\s+(?:eight|ait|eit|ate)\s+(?:em|am)\b/gi, 'at 8 am');
-  // Lone damaged AM/PM after "at"
-  out = out.replace(/\bat\s+em\b/gi, 'at am');
+  // Only repair "em" when a digit is already present — bare "at em" must not invent a clock.
   out = out.replace(/\b(\d{1,2})\s+em\b/gi, '$1 am');
   out = out.replace(/\b(\d{1,2})\s+pee\s*m\b/gi, '$1 pm');
   out = out.replace(/\bpee\s+em\b/gi, 'pm');

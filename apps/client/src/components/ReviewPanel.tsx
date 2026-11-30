@@ -45,7 +45,28 @@ function formatClock(iso: string | null | undefined): string {
   if (!iso) return 'none';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'none';
-  return d.toLocaleString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  return d.toLocaleString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata'
+  });
+}
+
+function clashWindowLabel(change: ProposedChange, conflict: NonNullable<ProposedChange['conflicts']>[number]): string {
+  if (conflict.kind === 'dependency_order') {
+    return `Starts before '${conflict.withTitle}' ends (it depends on it)`;
+  }
+  const effortMin = change.effortMinutes ?? 30;
+  const selfStart = change.scheduledFor;
+  const selfEnd =
+    selfStart != null
+      ? new Date(Date.parse(selfStart) + effortMin * 60_000).toISOString()
+      : null;
+  const yours =
+    selfStart != null
+      ? `Your ${formatClock(selfStart)}–${formatClock(selfEnd)} overlaps `
+      : '';
+  return `${yours}${conflict.withTitle}, ${formatClock(conflict.withStart)}–${formatClock(conflict.withEnd)} (${conflict.overlapMinutes} min overlap)`;
 }
 
 function previousDiffLines(change: ProposedChange): string[] {
@@ -98,7 +119,8 @@ function formatIso(iso: string | null | undefined): string {
     day: 'numeric',
     month: 'short',
     hour: 'numeric',
-    minute: '2-digit'
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata'
   });
 }
 
@@ -108,7 +130,8 @@ function formatMoveTo(iso: string): string {
   return d.toLocaleString('en-IN', {
     weekday: 'short',
     hour: 'numeric',
-    minute: '2-digit'
+    minute: '2-digit',
+    timeZone: 'Asia/Kolkata'
   });
 }
 
@@ -368,9 +391,7 @@ export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(func
                           <div className="space-y-1">
                             {change.conflicts?.map((conflict) => (
                               <p key={`${conflict.withTitle}-${conflict.withStart}`}>
-                                {conflict.kind === 'dependency_order'
-                                  ? `Starts before '${conflict.withTitle}' ends (it depends on it)`
-                                  : `Clashes with ${conflict.withTitle}, ${formatClock(conflict.withStart)}–${formatClock(conflict.withEnd)} (${conflict.overlapMinutes} min overlap)`}
+                                {clashWindowLabel(change, conflict)}
                               </p>
                             ))}
                           </div>

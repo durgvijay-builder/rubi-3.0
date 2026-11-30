@@ -57,12 +57,14 @@ describe('normalizeTranscript', () => {
     expect(out).not.toMatch(/\bcan can\b/);
   });
 
-  it('repairs Nemotron “at 8 am” damaged as एट एट एम / at em', () => {
+  it('repairs Nemotron “at 8 am” damaged as एट एट एम / at at em', () => {
     expect(normalizeTranscript('आई वांट टू स्टडी फिजिक्स टुमॉरो एट एट एम')).toMatch(
       /study physics tomorrow at 8 am/
     );
     expect(normalizeTranscript('i want to study physics tomorrow at at em')).toContain('at 8 am');
-    expect(normalizeTranscript('physics tomorrow at em')).toContain('at am');
+    expect(normalizeTranscript('physics at 7 em')).toContain('7 am');
+    // Bare "at em" keeps no invented hour — only digit+em or at-at-em are repaired.
+    expect(normalizeTranscript('physics tomorrow at em')).not.toMatch(/\b\d{1,2}\s*am\b/);
   });
 });
 

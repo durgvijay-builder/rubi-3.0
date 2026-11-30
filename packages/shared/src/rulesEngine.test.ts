@@ -535,6 +535,17 @@ describe('Phase 1 parser correctness', () => {
     expect(ist(resolveHinglishDateTime('next Tuesday 6 pm', REF).isoDate)).toContain('18:00');
   });
 
+  it('prefers tomorrow over a stray weekday name in the same clause', () => {
+    // REF Tue 1 Dec — Friday alone is 4 Dec; with "tomorrow" must stay 2 Dec.
+    expect(ist(resolveHinglishDateTime('study physics tomorrow Friday at 7 pm', REF).isoDate)).toContain(
+      '02 Dec'
+    );
+    expect(ist(resolveHinglishDateTime('study physics tomorrow Friday at 7 pm', REF).isoDate)).toContain(
+      '19:00'
+    );
+    expect(ist(resolveHinglishDateTime('kal shukravar sham 7 baje', REF).isoDate)).toContain('02 Dec');
+  });
+
   it('adds Physics notes on Somvar at 09:00', () => {
     const { changes } = extractProposedChangesWithRules(
       'Somvar ko physics notes banana hai',

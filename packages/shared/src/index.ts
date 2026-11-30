@@ -107,8 +107,10 @@ export function resolveHinglishDateTime(
   const target = new Date(referenceDate.getTime());
   const weekday = findWeekday(lower);
   const nextWeek = /\b(next week|agle hafte)\b/i.test(lower);
+  // "tomorrow Friday" / "kal shukravar" — relative day wins; bare weekday alone still lands on that DOW.
+  const relativeDay = /\b(parso|parson|day after tomorrow|kal|tomorrow|aaj|today)\b/i.test(lower);
 
-  if (weekday) {
+  if (weekday && (!relativeDay || weekday.forceFuture)) {
     const refDow = referenceDate.getDay();
     let delta = (weekday.dow - refDow + 7) % 7;
     if (weekday.forceFuture && delta === 0) delta = 7;
