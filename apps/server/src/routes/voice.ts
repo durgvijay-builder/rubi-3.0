@@ -287,6 +287,7 @@ export function createVoiceRouter(
 
       try {
         for (const ch of ordered) {
+          if (ch.action === 'unclear') continue;
           if (ch.action === 'add') {
             const created = await taskRepo.createTask({
               title: ch.title,

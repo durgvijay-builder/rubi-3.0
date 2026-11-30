@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { AlertTriangle, Bell, Check, Clock, Pencil, X } from 'lucide-react';
 import {
   formatDurationMinutes,
+  stripFillerFromTitle,
   type CycleCheckResult,
   type ProposedChange,
   type TaskPriority
@@ -35,7 +36,7 @@ function badgeClass(badge: ProposedChange['badge']): string {
   if (badge === 'Reminder') return 'text-accent border-accent/30 bg-surface-muted';
   if (badge === 'Done') return 'text-success border-success/30 bg-surface-muted';
   if (badge === 'Priority') return 'text-warning border-warning/30 bg-surface-muted';
-  if (badge === 'Choose') return 'text-muted border-hairline-strong bg-surface-muted';
+  if (badge === 'Choose' || badge === 'Check') return 'text-muted border-hairline-strong bg-surface-muted';
   return 'text-error border-error/30 bg-surface-muted';
 }
 
@@ -144,6 +145,7 @@ export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(func
 
   const [subtaskDraft, setSubtaskDraft] = useState('');
   const needsChoiceCount = changes.filter((change) => change.needsChoice).length;
+  const approvableCount = changes.filter((change) => change.action !== 'unclear' && !change.needsChoice).length;
   const approveBlocked = approving || cycleCheck.hasCycle || needsChoiceCount > 0;
   const openConflicts = changes.filter(
     (change) => (change.conflicts?.length ?? 0) > 0 && change.resolution !== 'keep_both'
@@ -255,7 +257,13 @@ export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(func
                       </span>
                       <p className="text-token-base font-medium text-ink">{change.title}</p>
                     </div>
-                    {change.description && (
+                    {change.action === 'unclear' && change.rawText && (
+                      <p className="text-token-sm text-ink">{change.rawText}</p>
+                    )}
+                    {change.action === 'unclear' && change.reason && (
+                      <p className="text-token-xs text-muted">{change.reason}</p>
+                    )}
+                    {change.description && change.action !== 'unclear' && (
                       <p className="text-token-sm text-muted">{change.description}</p>
                     )}
                     {(change.subtasks ?? []).length > 0 && (
@@ -266,7 +274,7 @@ export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(func
                       </ul>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-token-xs text-muted">
+                    <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-token-xs text-muted ${change.action === 'unclear' ? 'hidden' : ''}`}>
                       <span className="capitalize">{change.priority}</span>
                       <span className="inline-flex items-center gap-1 tabular-nums">
                         <Clock className="w-3.5 h-3.5" aria-hidden={true} />
@@ -406,6 +414,39 @@ export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(func
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {change.action === 'unclear' ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cleaned = stripFillerFromTitle(change.rawText ?? '').trim();
+                            onUpdateChange(change.id, {
+                              action: 'add',
+                              badge: 'New',
+                              title: cleaned || (change.rawText ?? '').trim() || change.title,
+                              rawText: undefined,
+                              targetTaskId: null,
+                              targetTaskTitle: null
+                            });
+                            setEditingId(change.id);
+                          }}
+                          className="rubi-btn-secondary h-control-sm px-3 text-token-xs inline-flex items-center gap-1"
+                        >
+                          <Pencil className="w-3.5 h-3.5" aria-hidden={true} />
+                          <span>Edit as new task</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={approving}
+                          onClick={() => onRejectChange(change.id)}
+                          className="rubi-btn-secondary h-control-sm px-3 text-token-xs inline-flex items-center gap-1"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden={true} />
+                          <span>Dismiss</span>
+                        </button>
+                      </>
+                    ) : (
+                      <>
                     {change.action !== 'delete' && (
                       <button
                         type="button"
@@ -434,6 +475,8 @@ export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(func
                       <Check className="w-3.5 h-3.5" aria-hidden={true} />
                       <span>Approve</span>
                     </button>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -569,7 +612,7 @@ export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(func
 
           <button
             type="button"
-            disabled={approveBlocked}
+            disabled={approveBlocked || approvableCount === 0}
             aria-describedby={needsChoiceCount > 0 ? 'review-choose-hint' : undefined}
             onClick={onApproveAll}
             className="rubi-btn-primary h-control-md px-5 text-token-sm"

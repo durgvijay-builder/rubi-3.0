@@ -22,6 +22,8 @@ import {
   toInterval,
   type Interval,
 } from './schedule.js';
+import { runRulesPipeline } from './pipeline/run.js';
+export { stripFillerFromTitle } from './pipeline/lexicon.js';
 
 export interface DictionaryWord {
   spoken: string;
@@ -34,7 +36,8 @@ export const ProposedActionSchema = z.enum([
   'update',
   'delete',
   'remind',
-  'complete'
+  'complete',
+  'unclear'
 ]);
 export type ProposedAction = z.infer<typeof ProposedActionSchema>;
 
@@ -64,7 +67,7 @@ export const EditKindSchema = z.enum([
 export const ProposedChangeSchema = z.object({
   id: z.string(),
   action: ProposedActionSchema,
-  badge: z.enum(['New', 'Moved', 'Removed', 'Reminder', 'Done', 'Priority', 'Choose']),
+  badge: z.enum(['New', 'Moved', 'Removed', 'Reminder', 'Done', 'Priority', 'Choose', 'Check']),
   targetTaskId: z.string().nullable().optional(),
   targetTaskTitle: z.string().nullable().optional(),
   title: z.string().trim().min(1).max(200),
@@ -80,6 +83,8 @@ export const ProposedChangeSchema = z.object({
   dependencyIds: z.array(z.string()).optional().default([]),
   status: z.enum(['todo', 'done']).optional(),
   reason: z.string().optional(),
+  /** Original clause when the card is a Check / unclear item. */
+  rawText: z.string().optional(),
   /** When set, null for that field means "clear" on approve; otherwise null means leave unchanged. */
   clearFields: z.array(ClearableFieldSchema).optional(),
   editKind: EditKindSchema.optional(),
@@ -239,6 +244,8 @@ export function extractEffortMinutes(clause: string): number | null {
     /\b(?:aadha|half|ek|one|dedh|do|two|teen|three|char|four|paanch|five|\d+(?:\.\d+)?)\s*(?:ghante|ghanta|hours?|hrs?|minutes?|mins?)\s*(?:pehle|pahle|before)\b[^,.]*/gi,
     ''
   );
+
+  if (/\bhalf\s+an?\s+hours?\b/i.test(withoutReminder)) return 30;
 
   const hourMatch = withoutReminder.match(
     /\b(aadha|half|ek|one|dedh|do|two|dhai|teen|three|char|four|paanch|five|\d+(?:\.\d+)?)\s*(?:ghante|ghanta|hours?|hrs?)\b/i
@@ -1199,6 +1206,10 @@ export function groundProposedChanges(
   const seen = new Set<string>();
 
   for (const change of changes) {
+    if (change.action === 'unclear') {
+      kept.push(change);
+      continue;
+    }
     if (change.action === 'add' && !transcriptMentionsTitle(change.title, transcript)) continue;
 
     let next = change;
@@ -1564,9 +1575,31 @@ function resolveEditTarget(
 
 /**
  * Deterministic built-in Rules engine for English, Hindi, and Hinglish task understanding.
- * Works 100% offline with zero API keys.
+ * The generalized pipeline runs first. A confident card wins; otherwise the original
+ * patterns still parse the utterance. Unclear cards are returned only when both are empty.
  */
 export function extractProposedChangesWithRules(
+  cleanedTranscript: string,
+  existingTasks: TaskDto[],
+  referenceDate: Date = new Date()
+): { changes: ProposedChange[]; commandAction?: CommandAction } {
+  const piped = runRulesPipeline(cleanedTranscript, existingTasks, referenceDate);
+  const solid = piped.changes.some((change) => change.action !== 'unclear');
+  if (!piped.deferred && (solid || piped.commandAction)) {
+    return {
+      changes: piped.changes,
+      ...(piped.commandAction ? { commandAction: piped.commandAction } : {})
+    };
+  }
+  const legacy = extractProposedChangesLegacy(cleanedTranscript, existingTasks, referenceDate);
+  if (legacy.changes.length > 0 || legacy.commandAction) return legacy;
+  return {
+    changes: piped.changes,
+    ...(piped.commandAction ? { commandAction: piped.commandAction } : {})
+  };
+}
+
+function extractProposedChangesLegacy(
   cleanedTranscript: string,
   existingTasks: TaskDto[],
   referenceDate: Date = new Date()

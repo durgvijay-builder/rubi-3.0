@@ -324,7 +324,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
         !reviewChanges.some((change) => change.needsChoice)
       ) {
         e.preventDefault();
-        void handleApproveChanges(reviewChanges);
+        void handleApproveChanges(reviewChanges.filter((change) => change.action !== 'unclear'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -598,7 +598,9 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
             })
           }
           onApproveSingle={(change) => void handleApproveChanges([change])}
-          onApproveAll={() => void handleApproveChanges(reviewChanges)}
+          onApproveAll={() =>
+            void handleApproveChanges(reviewChanges.filter((change) => change.action !== 'unclear'))
+          }
           onDiscardAll={() => {
             setReviewChanges(null);
             setReviewConflictCount(0);
