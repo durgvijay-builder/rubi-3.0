@@ -184,10 +184,17 @@ export function SettingsPage({ onStartTour }: SettingsPageProps): React.JSX.Elem
                 >
                   {LANGUAGE_OPTIONS.map((lang) => (
                     <option key={lang.id} value={lang.id}>
-                      {lang.label}
+                      {lang.id === 'hinglish' ? 'Hinglish (recommended)' : lang.label}
                     </option>
                   ))}
                 </select>
+                <p className="text-token-xs text-muted" id="settings-language-help">
+                  {(settings?.language ?? 'hinglish') === 'hinglish'
+                    ? 'Speak Hindi and English mixed; text comes out in Roman letters (kal 5 baje gym).'
+                    : (settings?.language ?? 'hinglish') === 'hindi'
+                      ? 'Text comes out in Devanagari; R.U.B.I. converts it before reading.'
+                      : 'English.'}
+                </p>
               </div>
 
               <div className="space-y-1.5">
