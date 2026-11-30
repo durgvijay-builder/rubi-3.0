@@ -91,13 +91,13 @@ Pre-Phase-0 gate: `pnpm build`/`typecheck`/`test` green (shared 60, server 14, c
 
 ## Final check
 
-Phase D evidence on local `hinglish-pipeline` (tip before this docs commit: `f123be9`). Tests re-run 30 Nov 2026: shared 87, server 16, client 5, all passed. Docker was not started in this phase (`docker` is not on PATH here).
+Final gate on local `hinglish-pipeline` tip `17760eb` (30 Nov 2026): shared 87, server 16, client 5; `unseen.test.ts` 17/17; Docker rebuild healthy; `HOME_OK`; `KEYLESS_OK`; `ATTRIBUTION_CLEAN`; no push.
 
 | # | Criterion | Proof |
 |---|---|---|
-| 1 | Public repo | Unchanged. Owner pushes later. `hinglish-pipeline` has no upstream. `origin` is `https://github.com/durgvijay-builder/rubi-3.0.git` (`origin/main` at `8027934`). No `origin/hinglish-pipeline` and no `origin/final-fixes`. |
-| 2 | One command | Not re-run in Phase D. Prior gate in this file: `docker compose up --build -d` with no `.env` → db and app healthy. |
-| 3 | Home on :3000, no keys | Not recaptured in Phase D (no new screenshot). Prior gate: `HOME_OK` and `/api/health` ok, with keyless defaults. |
+| 1 | Public repo | Unchanged. Owner pushes later. `hinglish-pipeline` has no upstream. |
+| 2 | One command | `docker compose down -v && docker compose up --build -d` with no `.env` → db + app **healthy**. |
+| 3 | Home on :3000, no keys | `HOME_OK` (`id="root"`); `/api/health` ok; active STT browser-speech + LLM Rules. |
 | 4 | Key not set | `POST /api/models/use` and `POST /api/models/connect` return 400 `{ code: "MISSING_KEY", error: "The key is not set. First of all set the key." }` when Groq has no key (`apps/server/src/routes/models.ts`). Server test asserts that exact message on transcribe with no key. |
 | 5 | `.env.example` | Placeholders only (`your_*_api_key_here`). `OLLAMA_BASE_URL` and `LOCAL_LLM_URL` are documented. No live key in the example file. |
 | 6 | Original code | `git diff --stat 746023f..HEAD`: 32 files, +3539 / −205 (includes this docs commit). |
@@ -112,5 +112,5 @@ Hard rules:
 - [x] `ATTRIBUTION_CLEAN`: commit bodies from `746023f..HEAD` have no Co-authored-by trailer. No CONTRIBUTORS or AUTHORS file. License lines in the docs are third-party model credits.
 - [x] No new npm dependencies. `git diff 746023f..HEAD -- package.json pnpm-lock.yaml **/package.json` is empty.
 - [x] No Prisma schema diff. `git diff 746023f..HEAD -- apps/server/prisma` is empty.
-- [x] Keyless default is unchanged (Browser speech + Rules). Docker one-command was healthy on the prior gate and was not rebuilt in Phase D.
+- [x] Keyless default is unchanged (Browser speech + Rules). Final Docker gate healthy on this tip.
 - [x] Old tests stay green. New count: shared 87, server 16, client 5.
