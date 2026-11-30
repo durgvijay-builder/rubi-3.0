@@ -71,8 +71,15 @@ export function resolveHinglishDateTime(
     }
   }
 
-  // Explicit clock pattern: e.g. "9 baje", "5:30 pm", "10:15 am", "4:20 baje"
-  const clockMatch = lower.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje)?\b/i);
+  // The first number may be a date ("5 December"). Use the first real clock.
+  const clockPattern = /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje)?\b/gi;
+  let clockMatch: RegExpMatchArray | undefined;
+  for (const match of lower.matchAll(clockPattern)) {
+    if (match[3] || match[2]) {
+      clockMatch = match;
+      break;
+    }
+  }
   if (clockMatch && (clockMatch[3] || clockMatch[2])) {
     let hour = parseInt(clockMatch[1], 10);
     const minute = clockMatch[2] ? parseInt(clockMatch[2], 10) : 0;

@@ -6,7 +6,7 @@ Tap the microphone and speak naturally in **English, Hindi, or Hinglish**. R.U.B
 
 ## Getting started note
 
-Downloaded models, API keys, Ollama, and the local speech program stay on the computer that downloaded them. They are gitignored under `data/` and `.env`. This project is published on GitHub under **Mindset**, and that repository should stay private. A clone does not include those files, and it is not a public copy of anyone's laptop. After cloning, install Ollama and the speech program on the machine that will run the downloaded models.
+Downloaded models, API keys, Ollama, and the local speech program stay on the computer that downloaded them. They are gitignored under `data/` and `.env`. A clone does not include those files. After cloning, install Ollama and the speech program on the machine that will run the downloaded models.
 
 ## Defaults (no install beyond Docker or Node)
 
@@ -72,7 +72,7 @@ For each spoken request the review card can hold:
 7. Effort, only when they say minutes or hours. Otherwise the field stays **Not set**. The app does not invent 30 minutes.
 8. Priority, when they say so. "Yeh zyada important hai" is high. "Yeh kam important hai" is low. Naming an assignment does not by itself make it high.
 
-Several things in one utterance become separate cards. An assignment, a birthday, and each gift they asked to be reminded about stay separate, including when part of the sentence is Hindi. The decision model may only add or change tasks the person said. It does not invent a description, a subtask, or a subject, and it updates a task that already exists instead of adding a second copy. Checking a task done also checks its subtasks.
+A cloud model returns one card per task the person has to do. A birthday or other occasion is not its own card; its time goes on the task that prepares for it. Two gifts are separate cards only when they have different reminder times. Hindi in the same utterance counts. The model may only add or change tasks the person said. It does not invent a description, a subtask, or a subject, and it updates a task that already exists instead of adding a second copy. Checking a task done also checks its subtasks.
 
 ### Reminders
 

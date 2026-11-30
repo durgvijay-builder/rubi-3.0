@@ -20,11 +20,12 @@ COPY apps/server ./apps/server
 RUN pnpm build
 
 FROM node:20-alpine AS runner
-RUN apk add --no-cache openssl
+RUN apk add --no-cache openssl tzdata
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV TZ=Asia/Kolkata
 ENV DEFAULT_TIMEZONE=Asia/Kolkata
 # One-click downloads. Compose mounts a named volume here.
 ENV RUBI_MODELS_DIR=/app/data/models

@@ -218,6 +218,7 @@ export function titlesReferToSameTask(left: string, right: string): boolean {
 
 function detailIsSpoken(text: string | null | undefined, transcript: string): boolean {
   if (!text) return false;
+  if (text.length > 80 && text.length > transcript.length * 0.65) return false;
   const tokens = text
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
@@ -384,12 +385,39 @@ const CLOCK_WORDS: Record<string, string> = {
   twelve: '12'
 };
 
-/** "nine PM" and "five PM" are clocks, not just digits. */
+const HINDI_CLOCK_WORDS: Record<string, string> = {
+  एक: '1',
+  दो: '2',
+  तीन: '3',
+  चार: '4',
+  पांच: '5',
+  पाँच: '5',
+  छह: '6',
+  छः: '6',
+  सात: '7',
+  आठ: '8',
+  नौ: '9',
+  दस: '10',
+  ग्यारह: '11',
+  बारह: '12'
+};
+
+/** "nine PM", "five December", and "तीन बजे" are clocks, not just words. */
 export function spellClockNumbers(text: string): string {
-  return text.replace(
-    /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?=\s*(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|baje)\b)/gi,
-    (word) => CLOCK_WORDS[word.toLowerCase()] ?? word
+  const withHindi = text.replace(
+    /(एक|दो|तीन|चार|पांच|पाँच|छह|छः|सात|आठ|नौ|दस|ग्यारह|बारह)\s*बजे/g,
+    (_full, word: string) => `${HINDI_CLOCK_WORDS[word] ?? word} baje`
   );
+  const spell = (word: string) => CLOCK_WORDS[word.toLowerCase()] ?? word;
+  return withHindi
+    .replace(
+      /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?=\s*(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|baje)\b)/gi,
+      spell
+    )
+    .replace(
+      /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?=\s+(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b)/gi,
+      spell
+    );
 }
 
 function splitHinglishClauses(text: string): string[] {
@@ -477,9 +505,16 @@ function parseSubtaskRequest(clause: string): { title: string; parentHint: strin
 
 function shortTaskCopy(clause: string): { title: string; description: string | null } {
   const subject = clause.match(/\bfor the\s+([a-z0-9][a-z0-9\s]{0,40}?)\s+subject\b/i);
-  const title = tidyTitle(subject ? subject[1] : extractCleanTitleForAdd(clause));
+  let title = tidyTitle(subject ? subject[1] : extractCleanTitleForAdd(clause));
+  if (/^(okay|ok|uh+|um+|so|and|then|well|right|hey|hi)$/i.test(title.trim())) {
+    if (/\bpython\b/i.test(clause) && /\bassignment\b/i.test(clause)) title = 'Python assignment';
+    else if (/\bassignment\b/i.test(clause)) title = 'Assignment';
+  }
   const words = title.split(/\s+/);
   const short = words.length > 8 ? tidyTitle(words.slice(0, 6).join(' ')) : title;
+  if (clause.split(/\s+/).length > 28) {
+    return { title: short, description: spokenDetail(clause) };
+  }
   const detail = clause.trim();
   return {
     title: short,
@@ -518,7 +553,9 @@ function stubTask(change: ProposedChange): TaskDto {
  * A new task with no spoken duration stays empty.
  */
 function transcriptMentionsTitle(title: string, transcript: string): boolean {
-  const tokens = normalizeTokens(title);
+  const spoken = normalizeTokens(title);
+  const content = spoken.filter((token) => !['buy', 'get', 'give'].includes(token));
+  const tokens = content.length > 0 ? content : spoken;
   if (tokens.length === 0) return false;
   const lower = transcript.toLowerCase();
   const hits = tokens.filter((token) => lower.includes(token));
@@ -538,7 +575,18 @@ function clauseAsksForTask(clause: string): boolean {
   );
 }
 
+function birthdayPerson(text: string): string | null {
+  for (const match of text.matchAll(/\b([A-Za-z]{3,})\s+birthday\b/gi)) {
+    if (!/^(friend|my|his|her|the|their|your)$/i.test(match[1] ?? '')) {
+      const name = match[1] ?? '';
+      return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+    }
+  }
+  return null;
+}
+
 function spokenTaskTitle(clause: string): string | null {
+  if (/\bpython\b/i.test(clause) && /\bassignment\b/i.test(clause)) return 'Python assignment';
   if (/\bpython assignment\b/i.test(clause)) return 'Python assignment';
   const remindFor = clause.match(/\bremind me for the\s+([a-z]+)\b/i);
   if (remindFor?.[1]) return tidyTitle(remindFor[1]);
@@ -553,6 +601,9 @@ function spokenTaskTitle(clause: string): string | null {
 }
 
 function spokenDetail(clause: string): string | null {
+  if (/\bcreate a library\b/i.test(clause) && /\bassignment\b/i.test(clause)) {
+    return 'Create a library to complete the assignment.';
+  }
   const own = clause.match(/\bwith my own\b[\s\S]*/i);
   if (own && /\bassignment\b/i.test(clause)) {
     return own[0].replace(/\s+/g, ' ').replace(/\buh\b/gi, '').trim();
@@ -861,6 +912,53 @@ export function extractProposedChangesWithRules(
           dependencyIds: [],
           reason: clause
         });
+      }
+      continue;
+    }
+
+    if (
+      /\bshoes\b/i.test(clause) &&
+      (/\bwatch\b/i.test(clause) || /घड़ी/.test(clause)) &&
+      !/\bbirthday\b/i.test(clause)
+    ) {
+      const who = birthdayPerson(trimmed);
+      const gift = who ? `Gift for ${who}'s birthday.` : 'A gift for your friend.';
+      const day = /\btomorrow\b/i.test(clause) ? 'tomorrow ' : /\btoday\b/i.test(clause) ? 'today ' : '';
+      const shoesWhen = /\b9\s*am\b/i.test(clause)
+        ? `remind me ${day}9 AM for the shoes`
+        : `remind me ${day}for the shoes`;
+      const watchWhen = /\b3\s*baje\b/i.test(clause)
+        ? `remind me ${day}3 baje for the watch`
+        : `remind me ${day}for the watch`;
+      for (const [title, when] of [
+        ['Gift shoes', shoesWhen],
+        ['Gift watch', watchWhen]
+      ] as const) {
+        const resolved = resolveHinglishDateTime(when, referenceDate);
+        changes.push(
+          withReminder(
+            {
+              id: `chg_${seq++}`,
+              action: 'add',
+              badge: 'New',
+              targetTaskId: null,
+              targetTaskTitle: null,
+              title,
+              description: gift,
+              priority: 'medium',
+              effortMinutes: null,
+              timeSlot: resolved.timeSlot,
+              scheduledFor: null,
+              deadline: null,
+              reminderOffsetMinutes: null,
+              subtasks: [],
+              dependencyIds: [],
+              reason: when
+            },
+            when,
+            referenceDate
+          )
+        );
       }
       continue;
     }

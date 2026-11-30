@@ -168,6 +168,36 @@ describe('@rubi/shared rules engine & transcript cleanup (M4)', () => {
     expect(sources[0]?.action).toBe('add');
   });
 
+  it('keeps the assignment deadline and puts each gift reminder on its own card', () => {
+    const ref = new Date('2026-11-30T10:00:00+05:30');
+    const { changes } = extractProposedChangesWithRules(
+      'Uh okay today schedulate suffer by than in the Python we have to create a library to do uh to complete the assignment the deadline of the assignment is five December uh remind me five PM today so I can complete the assignment and one more thing to move my friend birthday uh Roth birthday and remind me to give him gift gift shoes or watch for the for the shoes remind me it might be nine AM tomorrow and watch के तीन बजे मुझे यहाँ से लाना।',
+      [],
+      ref
+    );
+    expect(changes.some((change) => change.title.toLowerCase() === 'okay')).toBe(false);
+    const python = changes.find((change) => change.title.toLowerCase().includes('python'));
+    expect(python?.description?.toLowerCase()).toContain('library');
+    expect((python?.description ?? '').length).toBeLessThan(80);
+    const due = new Date(python?.deadline ?? '');
+    expect(due.getMonth()).toBe(11);
+    expect(due.getDate()).toBe(5);
+    const reminded = new Date(python?.remindAt ?? '');
+    expect(reminded.getDate()).toBe(30);
+    expect(reminded.getHours()).toBe(17);
+
+    const shoes = changes.find((change) => change.title.toLowerCase().includes('shoes'));
+    const shoesAt = new Date(shoes?.remindAt ?? shoes?.scheduledFor ?? '');
+    expect(shoesAt.getDate()).toBe(1);
+    expect(shoesAt.getHours()).toBe(9);
+
+    const watch = changes.find((change) => change.title.toLowerCase().includes('watch'));
+    const watchAt = new Date(watch?.remindAt ?? watch?.scheduledFor ?? '');
+    expect(watchAt.getDate()).toBe(1);
+    expect(watchAt.getHours()).toBe(15);
+    expect(changes.some((change) => change.title.toLowerCase().includes('birthday'))).toBe(false);
+  });
+
   it('sets high and low priority from zyada important and kam important', () => {
     const ref = new Date('2026-11-30T10:00:00+05:30');
     const { changes } = extractProposedChangesWithRules(

@@ -32,6 +32,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Kolkata}
+      TZ: ${TZ:-Asia/Kolkata}
       DATABASE_URL: ${DATABASE_URL:-postgresql://rubi:rubi_postgres_pass@db:5432/rubi_db?schema=public}
       RUBI_MODELS_DIR: /app/data/models
       # Optional. Empty means "not set". Keys can also be saved from the Models page.

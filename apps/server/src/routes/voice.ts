@@ -25,6 +25,21 @@ const UnderstandRequestSchema = z.object({
   language: z.enum(['english', 'hindi', 'hinglish']).optional()
 });
 
+function modelCardsAreUsable(changes: ProposedChange[], transcript: string): boolean {
+  if (changes.length === 0) return false;
+  const bare = /^(okay|ok|uh+|um+|hmm+|so|and|then|well|right|hey|hi|watch|shoes|gift|birthday|task|python)$/i;
+  const flat = transcript.toLowerCase().replace(/\s+/g, ' ').trim();
+  return changes.every((change) => {
+    const title = change.title.trim();
+    const words = title.split(/\s+/);
+    if (words.length < 2 || words.length > 6) return false;
+    if (bare.test(title)) return false;
+    const desc = (change.description ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (desc.length > 80 && desc.length > flat.length * 0.65) return false;
+    return true;
+  });
+}
+
 const BatchApproveSchema = z.object({
   changes: z.array(ProposedChangeSchema).min(1, 'At least one change is required'),
   transcript: z.string().optional()
@@ -89,12 +104,16 @@ export function createVoiceRouter(
           });
 
           if (llmChanges.length > 0) {
-            const llmCopiedTheParagraph = llmChanges.some((change) => change.title.trim().split(/\s+/).length > 10);
-            if (llmCopiedTheParagraph && rulesResult.changes.length > 0) {
-              changes = rulesResult.changes;
-              engineUsed = 'Rules';
-            } else {
+            const downloaded = activeLlm.catalog.id === 'library-llm';
+            const usable = modelCardsAreUsable(llmChanges, cleanedTranscript);
+            if (!downloaded && usable) {
+              changes = llmChanges;
+              engineUsed = activeLlm.catalog.name;
+            } else if (rulesResult.changes.length > 0) {
               changes = preferRulesTasks(rulesResult.changes, llmChanges, cleanedTranscript);
+              engineUsed = downloaded ? activeLlm.catalog.name : 'Rules';
+            } else if (usable) {
+              changes = llmChanges;
               engineUsed = activeLlm.catalog.name;
             }
           } else if (rulesResult.changes.length > 0) {

@@ -20,38 +20,69 @@ export interface LlmUnderstandParams {
   timezone: string;
 }
 
+function zoneContext(timezone: string, now = new Date()) {
+  const ymd = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(d);
+  const zone =
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone, timeZoneName: 'longOffset' })
+      .formatToParts(now)
+      .find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
+  return {
+    nowLabel: new Intl.DateTimeFormat('en-IN', { timeZone: timezone, dateStyle: 'full', timeStyle: 'short' }).format(now),
+    todayYmd: ymd(now),
+    tomorrowYmd: ymd(new Date(now.getTime() + 86_400_000)),
+    offset: zone === 'GMT' ? '+00:00' : zone.replace('GMT', '')
+  };
+}
+
 function buildSystemPrompt(existingTasks: TaskDto[], timezone: string): string {
   const taskList = existingTasks
     .filter((t) => t.status !== 'cancelled')
     .map((t) => `- id:${t.id} | title:"${t.title}" | priority:${t.priority} | status:${t.status}`)
     .join('\n');
+  const z = zoneContext(timezone);
+
+  const year = z.todayYmd.slice(0, 4);
+  const deadlineExample = `${year}-12-05T17:00:00${z.offset}`;
+  const remindExample = `${z.todayYmd}T17:00:00${z.offset}`;
+  const deadlineGap = Math.max(0, Math.round((Date.parse(deadlineExample) - Date.parse(remindExample)) / 60_000));
+  const example = `Example of messy speech. Transcript: "okay today in the Python we have to create a library to complete the assignment the deadline of the assignment is five December remind me five PM today so I can complete the assignment and my friend Roth birthday and remind me to give him gift shoes or watch for the shoes remind me nine AM tomorrow and watch के तीन बजे"
+Reply: {"changes":[
+{"action":"add","targetTaskTitle":null,"title":"Python assignment","description":"Create a library to complete the assignment.","priority":"medium","effortMinutes":null,"timeSlot":"Evening","scheduledFor":null,"deadline":"${deadlineExample}","reminderOffsetMinutes":${deadlineGap},"remindAt":"${remindExample}","subtasks":[]},
+{"action":"add","targetTaskTitle":null,"title":"Gift shoes","description":"Gift for Roth's birthday.","priority":"medium","effortMinutes":null,"timeSlot":"Morning","scheduledFor":null,"deadline":null,"reminderOffsetMinutes":0,"remindAt":"${z.tomorrowYmd}T09:00:00${z.offset}","subtasks":[]},
+{"action":"add","targetTaskTitle":null,"title":"Gift watch","description":"Gift for Roth's birthday.","priority":"medium","effortMinutes":null,"timeSlot":"Afternoon","scheduledFor":null,"deadline":null,"reminderOffsetMinutes":0,"remindAt":"${z.tomorrowYmd}T15:00:00${z.offset}","subtasks":[]}]}`;
 
   return [
     'You are a structured task parser for R.U.B.I., a voice-first smart to-do app for Indian students and working professionals.',
-    `Current ISO time: ${new Date().toISOString()} (User timezone: ${timezone}).`,
-    'Input may be English, Hindi, or Hinglish. Return ONLY valid JSON matching: { "changes": [ ... ] }.',
-    'Use only words and tasks the person actually said. Do not invent a subject, course, or task from the existing list.',
-    'Do not write machine learning, ML, DSA, or any other name unless that name is in the transcript.',
-    'If they are adjusting a task that already exists, update or reschedule that task. Never add a second copy of it.',
-    'Return one change for each distinct thing they asked to do or be reminded about. An assignment, a birthday, and each gift are separate changes.',
-    'Hindi in the same utterance counts. घड़ी means watch, खरीदना means buy, याद दिलाना means remind me.',
-    'Do not return one change for every existing task.',
-    'The transcript may contain speech-recognition mistakes. Recover only what was spoken. Do not copy the whole paragraph into the title.',
-    'Never invent a description, topic, or subtask. If those words are not in the transcript, use null and an empty subtask list.',
-    'Work in this order for every spoken task: 1) short name, 2) description, 3) subtasks, 4) schedule time, 5) deadline, 6) reminder, 7) effort only if a duration was spoken.',
+    `It is now ${z.nowLabel} (${timezone}). Today is ${z.todayYmd}. Tomorrow is ${z.tomorrowYmd}.`,
+    `Write every datetime as ISO-8601 ending in ${z.offset}, for example ${z.tomorrowYmd}T09:00:00${z.offset}.`,
+    'Return ONLY valid JSON matching: { "changes": [ ... ] }. No markdown.',
+    'The text is speech recognition. Drop uh, um, okay, and repeated words. Nonsense that is not a task ("schedulate suffer by than") is noise. Keep the task that is clear.',
+    'Never use Okay, Uh, Watch, Shoes, Gift, or Birthday as a title. Never paste the transcript into a title or a description.',
+    'A title is 2 to 4 words, such as "Python assignment" or "Gift shoes".',
+    'A description is one short sentence. If there is nothing to add, use null.',
+    'Use only tasks the person actually said. Never invent a task, subject, name, or time.',
+    'Return one change per task they have to do. The same task said twice is one change.',
+    'A birthday, meeting, or class is not a card. Name it in the description of the gift or the homework. Never return a card for the occasion.',
+    'Shoes and a watch are two cards when their reminder times differ. Nine AM belongs to the shoes. तीन बजे / teen baje belongs to the watch and means 3:00 PM.',
+    '"Deadline is five December" is the deadline. "Remind me five PM today" is remindAt for that same task, not a second card, and not the deadline.',
+    '"Morning" means AM. If the clock disagrees with the word ("morning nine PM"), follow the word.',
+    '"Today" and "tomorrow" stay in force until another day is named. If no time was spoken, use null.',
+    'If they are adjusting a task that already exists, update that task. Never add a second copy.',
+    'Hindi in the same utterance counts. घड़ी means watch, खरीदना means buy, याद दिलाना means remind me. तीन बजे means 3:00 PM.',
     'Each item in "changes" must have:',
     '- action: "add" | "reschedule" | "update" | "delete"',
     '- targetTaskTitle: string | null (closest existing task for reschedule, update, delete, or for adding a subtask)',
-    '- title: 1 to 6 words taken from the transcript, such as "Math". Never a sentence, and never a name they did not say.',
-    '- description: detail copied from the transcript, or null. Never invent what the assignment is about.',
-    '- priority: "low" | "medium" | "high" | "urgent"',
-    '- effortMinutes: integer only when the person said minutes or hours for that task. Otherwise null. Never guess. Never use 30 as a placeholder.',
+    '- title: 1 to 6 words from the transcript. Never a sentence.',
+    '- description: one clean sentence using only what they said, in the language and script they spoke. null if there is nothing to add.',
+    '- priority: "low" | "medium" | "high" | "urgent". High when the deadline is within 24 hours, urgent only if they say urgent or ASAP, low if they say whenever, otherwise medium.',
+    '- effortMinutes: integer only when they said minutes or hours for that task. Otherwise null. Never guess.',
     '- timeSlot: "Morning" | "Afternoon" | "Evening" | "Night" | null',
-    '- scheduledFor: ISO-8601 datetime when they schedule a time, such as tomorrow at 9:00. Null if they only gave a deadline.',
-    '- deadline: ISO-8601 datetime only for a due date, last date, or "tak". Null when they only named a reminder or a start time.',
-    '- reminderOffsetMinutes: an integer, the minutes BEFORE the deadline, or before the scheduled time when there is no deadline. Never put a datetime in this field.',
-    '- remindAt: ISO-8601 datetime when they name the reminder clock time, such as tomorrow at 7 pm or 4 December at 7 pm. Null if they did not name a clock time.',
-    '- subtasks: array of { "title": string, "done": false } only for parts they named, such as shoes or a watch. Otherwise [].',
+    '- scheduledFor: ISO-8601 datetime when they schedule a time to do it. Null if they only gave a deadline.',
+    '- deadline: ISO-8601 datetime only for a due date, last date, or "tak". Null otherwise.',
+    '- reminderOffsetMinutes: integer, minutes BEFORE the deadline (or the scheduled time if no deadline). Never a datetime.',
+    '- remindAt: ISO-8601 datetime when they name the reminder clock time. Null otherwise.',
+    '- subtasks: array of { "title": string, "done": false } only for parts they named. Otherwise [].',
+    example,
     'Existing tasks:',
     taskList || '(none)'
   ].join('\n');
@@ -254,7 +285,7 @@ export async function understandWithLlmProvider(
             { role: 'system', content: systemPrompt },
             {
               role: 'user',
-              content: `Split this into one change per thing they asked to do or be reminded about. Do not invent subtasks or a description.\n${params.cleanedTranscript}`
+              content: `Return JSON only. One card per task they must do. A title is 2 to 4 words, never Okay and never the transcript. The description is one short sentence.\n${params.cleanedTranscript}`
             }
           ]
         })
