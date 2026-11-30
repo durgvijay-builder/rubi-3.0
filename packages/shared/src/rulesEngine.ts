@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   detectDependencyCycle,
+  HINGLISH_TIME_ANCHORS,
   resolveHinglishDateTime,
   roundToNearest15Minutes,
   routeVoiceIntent,
@@ -722,6 +723,70 @@ export function applySpokenReminders(
   return next;
 }
 
+/** True when the clause names a clock time or a time-of-day anchor. */
+export function clauseHasClockOrAnchor(clause: string): boolean {
+  const lower = clause.toLowerCase();
+  for (const key of Object.keys(HINGLISH_TIME_ANCHORS)) {
+    if (new RegExp(`\\b${key}\\b`, 'i').test(lower)) return true;
+  }
+  for (const match of lower.matchAll(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje)?\b/gi)) {
+    if (match[3] || match[2]) return true;
+  }
+  return false;
+}
+
+export function dayOffsetFromClause(clause: string): number {
+  const lower = clause.toLowerCase();
+  if (/\b(parso|parson|day after tomorrow)\b/i.test(lower)) return 2;
+  if (/\b(kal|tomorrow)\b/i.test(lower)) return 1;
+  return 0;
+}
+
+/**
+ * Day-only phrases keep each task's own clock; clock phrases use the resolver.
+ * Used by bulk and single-task reschedules (Phase 0 / §1.7).
+ */
+export function resolveScheduleForExistingTask(
+  task: Pick<TaskDto, 'scheduledFor' | 'timeSlot'>,
+  clause: string,
+  referenceDate: Date
+): { isoDate: string; timeSlot: string } {
+  const resolved = resolveHinglishDateTime(clause, referenceDate);
+  if (!clauseHasClockOrAnchor(clause) && task.scheduledFor) {
+    const existing = new Date(task.scheduledFor);
+    const shifted = new Date(referenceDate.getTime());
+    shifted.setDate(shifted.getDate() + dayOffsetFromClause(clause));
+    shifted.setHours(existing.getHours(), existing.getMinutes(), 0, 0);
+    return {
+      isoDate: shifted.toISOString(),
+      timeSlot: task.timeSlot ?? resolved.timeSlot
+    };
+  }
+  return { isoDate: resolved.isoDate, timeSlot: resolved.timeSlot };
+}
+
+/** When a delete targets task X, drop reschedule/update cards for the same X. */
+export function dropMovesOfDeletedTasks(changes: ProposedChange[]): ProposedChange[] {
+  const deletedIds = new Set(
+    changes
+      .filter((change) => change.action === 'delete' && change.targetTaskId)
+      .map((change) => change.targetTaskId as string)
+  );
+  const deletedTitles = new Set(
+    changes
+      .filter((change) => change.action === 'delete')
+      .map((change) => (change.targetTaskTitle || change.title).toLowerCase())
+  );
+  if (deletedIds.size === 0 && deletedTitles.size === 0) return changes;
+  return changes.filter((change) => {
+    if (change.action === 'delete') return true;
+    if (change.action !== 'reschedule' && change.action !== 'update') return true;
+    if (change.targetTaskId && deletedIds.has(change.targetTaskId)) return false;
+    const title = (change.targetTaskTitle || change.title).toLowerCase();
+    return !deletedTitles.has(title);
+  });
+}
+
 /**
  * Drops tasks the person did not say, and turns a repeated name into an update
  * instead of a second copy.
@@ -1044,12 +1109,12 @@ export function extractProposedChangesWithRules(
 
     // 1. Bulk reschedule of non-urgent tasks ("non-urgent tasks kal pe shift kar do")
     if (intent === 'reschedule' && /\b(non-urgent|non urgent|low priority|baaki|other tasks)\b/i.test(clause)) {
-      const resolved = resolveHinglishDateTime(clause, referenceDate);
       const nonUrgent = existingTasks.filter(
         (t) => t.status === 'todo' && (t.priority === 'low' || t.priority === 'medium')
       );
       const targets = nonUrgent.slice(0, 4);
       for (const target of targets) {
+        const schedule = resolveScheduleForExistingTask(target, clause, referenceDate);
         changes.push({
           id: `chg_${seq++}`,
           action: 'reschedule',
@@ -1060,9 +1125,9 @@ export function extractProposedChangesWithRules(
           description: target.description,
           priority: target.priority,
           effortMinutes: target.effortMinutes,
-          timeSlot: resolved.timeSlot,
-          scheduledFor: resolved.isoDate,
-          deadline: resolved.isoDate,
+          timeSlot: schedule.timeSlot,
+          scheduledFor: schedule.isoDate,
+          deadline: target.deadline,
           reminderOffsetMinutes: target.reminderOffsetMinutes,
           subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
           dependencyIds: target.dependencyIds,
@@ -1075,8 +1140,8 @@ export function extractProposedChangesWithRules(
     // 2. Single-task reschedule
     if (intent === 'reschedule') {
       const target = findBestMatchingTask(clause, existingTasks);
-      const resolved = resolveHinglishDateTime(clause, referenceDate);
       if (target) {
+        const schedule = resolveScheduleForExistingTask(target, clause, referenceDate);
         changes.push({
           id: `chg_${seq++}`,
           action: 'reschedule',
@@ -1087,9 +1152,9 @@ export function extractProposedChangesWithRules(
           description: target.description,
           priority: target.priority,
           effortMinutes: extractEffortMinutes(clause) ?? target.effortMinutes,
-          timeSlot: resolved.timeSlot,
-          scheduledFor: resolved.isoDate,
-          deadline: resolved.isoDate,
+          timeSlot: schedule.timeSlot,
+          scheduledFor: schedule.isoDate,
+          deadline: target.deadline,
           reminderOffsetMinutes:
             extractReminderOffsetMinutes(clause) ?? target.reminderOffsetMinutes,
           subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
@@ -1265,5 +1330,5 @@ export function extractProposedChangesWithRules(
     );
   }
 
-  return { changes };
+  return { changes: dropMovesOfDeletedTasks(changes) };
 }

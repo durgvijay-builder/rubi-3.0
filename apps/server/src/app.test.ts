@@ -30,8 +30,10 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       const seeded = await fetch(`${base}/api/tasks`).then(
         (r) => r.json() as Promise<{ tasks: Array<{ title: string; effortMinutes: number | null; status: string }> }>
       );
-      expect(seeded.tasks.length).toBe(4);
-      expect(seeded.tasks.some((t) => t.title === 'Maths for ML assignment')).toBe(true);
+      expect(seeded.tasks.length).toBe(5);
+      expect(seeded.tasks.some((t) => t.title === 'Lab record')).toBe(true);
+      expect(seeded.tasks.some((t) => t.title === 'Physics viva prep')).toBe(true);
+      expect(seeded.tasks.some((t) => t.title === 'Maths for ML assignment')).toBe(false);
 
       const seedEffortSum = seeded.tasks
         .filter((t) => t.status === 'todo')
@@ -147,6 +149,7 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       const base = `http://127.0.0.1:${port}`;
 
       const beforeCount = (await taskRepo.listTasks()).length;
+      expect(beforeCount).toBe(5);
       const understandRes = await fetch(`${base}/api/voice/understand`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -154,11 +157,13 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       });
       expect(understandRes.status).toBe(200);
       const understood = (await understandRes.json()) as UnderstandResponseDto;
-      expect(understood.changes.length).toBeGreaterThanOrEqual(3);
+      expect(understood.changes.filter((c) => c.badge === 'New').length).toBeGreaterThanOrEqual(2);
+      expect(understood.changes.filter((c) => c.badge === 'Moved').length).toBeGreaterThanOrEqual(1);
+      expect(understood.changes.filter((c) => c.badge === 'Removed')).toHaveLength(1);
       // Hard Rule 5: nothing saved yet before approval
       expect((await taskRepo.listTasks()).length).toBe(beforeCount);
 
-      // Approve batch
+      // Approve batch: 5 - 1 delete + 2 adds = 6
       const approveRes = await fetch(`${base}/api/tasks/batch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -168,10 +173,16 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
         })
       });
       expect(approveRes.status).toBe(200);
-      const approved = (await approveRes.json()) as { ok: boolean; appliedCount: number; undoId: string };
+      const approved = (await approveRes.json()) as {
+        ok: boolean;
+        appliedCount: number;
+        undoId: string;
+        summary: { totalTasks: number };
+      };
       expect(approved.ok).toBe(true);
       expect(approved.appliedCount).toBe(understood.changes.length);
       expect(approved.undoId).toBeTruthy();
+      expect(approved.summary.totalTasks).toBe(6);
 
       // M5: Undo restores exact prior state atomically
       const undoRes = await fetch(`${base}/api/tasks/undo/${approved.undoId}`, { method: 'POST' });

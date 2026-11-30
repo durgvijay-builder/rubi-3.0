@@ -36,37 +36,17 @@ export interface TaskRepository {
 
 function getDemoSeedTasks(): CreateTaskInput[] {
   const now = new Date();
-  const todayEvening = new Date(now);
-  todayEvening.setHours(18, 0, 0, 0);
 
-  const todayNight = new Date(now);
-  todayNight.setHours(21, 0, 0, 0);
+  const todayAt = (hour: number, minute = 0): Date => {
+    const d = new Date(now);
+    d.setHours(hour, minute, 0, 0);
+    return d;
+  };
 
-  const tomorrowNight = new Date(now);
-  tomorrowNight.setDate(tomorrowNight.getDate() + 1);
-  tomorrowNight.setHours(21, 0, 0, 0);
-
-  const nextWeek = new Date(now);
+  const nextWeek = todayAt(17, 0);
   nextWeek.setDate(nextWeek.getDate() + 4);
-  nextWeek.setHours(17, 0, 0, 0);
 
   return [
-    {
-      title: 'Maths for ML assignment',
-      description: 'Linear algebra and gradient derivations',
-      status: 'todo',
-      priority: 'high',
-      effortMinutes: 120,
-      timeSlot: 'Night',
-      scheduledFor: tomorrowNight.toISOString(),
-      deadline: tomorrowNight.toISOString(),
-      reminderOffsetMinutes: 120,
-      subtasks: [
-        { title: 'Review matrix calculus notes', done: true },
-        { title: 'Solve problem set questions', done: false }
-      ],
-      dependencyIds: []
-    },
     {
       title: 'Lab record',
       description: 'Complete experiment observations and circuit diagrams',
@@ -74,22 +54,48 @@ function getDemoSeedTasks(): CreateTaskInput[] {
       priority: 'medium',
       effortMinutes: 45,
       timeSlot: 'Evening',
-      scheduledFor: todayEvening.toISOString(),
-      deadline: todayNight.toISOString(),
+      scheduledFor: todayAt(18, 0).toISOString(),
+      deadline: todayAt(21, 0).toISOString(),
       reminderOffsetMinutes: 30,
       subtasks: [],
       dependencyIds: []
     },
     {
-      title: 'DSA practice',
-      description: 'Graphs and dynamic programming set',
+      title: 'OS reading',
+      description: 'Process scheduling chapter notes',
       status: 'todo',
       priority: 'medium',
-      effortMinutes: 60,
-      timeSlot: 'Evening',
-      scheduledFor: todayEvening.toISOString(),
+      effortMinutes: 45,
+      timeSlot: 'Afternoon',
+      scheduledFor: todayAt(16, 0).toISOString(),
       deadline: null,
       reminderOffsetMinutes: 15,
+      subtasks: [],
+      dependencyIds: []
+    },
+    {
+      title: 'Hostel laundry',
+      description: 'Wash and fold hostel clothes',
+      status: 'todo',
+      priority: 'low',
+      effortMinutes: 30,
+      timeSlot: 'Night',
+      scheduledFor: todayAt(20, 0).toISOString(),
+      deadline: null,
+      reminderOffsetMinutes: null,
+      subtasks: [],
+      dependencyIds: []
+    },
+    {
+      title: 'Physics viva prep',
+      description: 'Oral exam revision for physics lab',
+      status: 'todo',
+      priority: 'high',
+      effortMinutes: 60,
+      timeSlot: 'Evening',
+      scheduledFor: todayAt(19, 0).toISOString(),
+      deadline: null,
+      reminderOffsetMinutes: null,
       subtasks: [],
       dependencyIds: []
     },

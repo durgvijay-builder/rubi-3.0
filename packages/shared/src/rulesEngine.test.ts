@@ -10,42 +10,75 @@ import {
   type TaskDto
 } from './index.js';
 
-const MOCK_TASKS: TaskDto[] = [
-  {
-    id: 't1',
-    title: 'Lab record',
+function mockTask(
+  partial: Pick<TaskDto, 'id' | 'title' | 'priority' | 'effortMinutes' | 'scheduledFor'> &
+    Partial<TaskDto>
+): TaskDto {
+  return {
     description: null,
     status: 'todo',
+    timeSlot: null,
+    deadline: null,
+    reminderOffsetMinutes: null,
+    createdAt: '2026-11-30T08:00:00.000Z',
+    updatedAt: '2026-11-30T08:00:00.000Z',
+    subtasks: [],
+    reminders: [],
+    dependencyIds: [],
+    ...partial
+  };
+}
+
+/** Demo-shaped seed on 30 Nov 2026 IST (fixed, not relative to now). */
+const DEMO_SEED_TASKS: TaskDto[] = [
+  mockTask({
+    id: 't1',
+    title: 'Lab record',
     priority: 'medium',
     effortMinutes: 45,
     timeSlot: 'Evening',
-    scheduledFor: '2026-11-29T12:30:00.000Z',
-    deadline: null,
-    reminderOffsetMinutes: 30,
-    createdAt: '2026-11-29T08:00:00.000Z',
-    updatedAt: '2026-11-29T08:00:00.000Z',
-    subtasks: [],
-    reminders: [],
-    dependencyIds: []
-  },
-  {
+    scheduledFor: '2026-11-30T12:30:00.000Z',
+    deadline: '2026-11-30T15:30:00.000Z',
+    reminderOffsetMinutes: 30
+  }),
+  mockTask({
     id: 't2',
     title: 'ML test preparation',
-    description: null,
-    status: 'todo',
     priority: 'low',
     effortMinutes: 90,
     timeSlot: 'Afternoon',
-    scheduledFor: '2026-12-03T11:30:00.000Z',
-    deadline: null,
-    reminderOffsetMinutes: 60,
-    createdAt: '2026-11-29T08:00:00.000Z',
-    updatedAt: '2026-11-29T08:00:00.000Z',
-    subtasks: [],
-    reminders: [],
-    dependencyIds: []
-  }
+    scheduledFor: '2026-12-04T11:30:00.000Z',
+    deadline: '2026-12-04T11:30:00.000Z',
+    reminderOffsetMinutes: 60
+  }),
+  mockTask({
+    id: 't3',
+    title: 'Hostel laundry',
+    priority: 'low',
+    effortMinutes: 30,
+    timeSlot: 'Night',
+    scheduledFor: '2026-11-30T14:30:00.000Z'
+  }),
+  mockTask({
+    id: 't4',
+    title: 'OS reading',
+    priority: 'medium',
+    effortMinutes: 45,
+    timeSlot: 'Afternoon',
+    scheduledFor: '2026-11-30T10:30:00.000Z',
+    reminderOffsetMinutes: 15
+  }),
+  mockTask({
+    id: 't5',
+    title: 'Physics viva prep',
+    priority: 'high',
+    effortMinutes: 60,
+    timeSlot: 'Evening',
+    scheduledFor: '2026-11-30T13:30:00.000Z'
+  })
 ];
+
+const MOCK_TASKS: TaskDto[] = [DEMO_SEED_TASKS[0], DEMO_SEED_TASKS[1]];
 
 describe('@rubi/shared rules engine & transcript cleanup (M4)', () => {
   it('cleans fillers, spoken corrections, and applies Dictionary terms', () => {
@@ -64,25 +97,48 @@ describe('@rubi/shared rules engine & transcript cleanup (M4)', () => {
   });
 
   it('extracts reschedule, delete, and two adds from the exact Hinglish sample sentence', () => {
-    const ref = new Date('2026-11-29T11:00:00.000+05:30');
-    const { changes } = extractProposedChangesWithRules(SAMPLE_VOICE_SENTENCE, MOCK_TASKS, ref);
+    const ref = new Date('2026-11-30T14:30:00+05:30');
+    const { changes } = extractProposedChangesWithRules(
+      SAMPLE_VOICE_SENTENCE,
+      DEMO_SEED_TASKS,
+      ref
+    );
 
     const moved = changes.filter((c) => c.action === 'reschedule');
     const removed = changes.filter((c) => c.action === 'delete');
     const added = changes.filter((c) => c.action === 'add');
 
-    expect(moved.length).toBeGreaterThanOrEqual(1);
-    expect(removed.some((c) => c.targetTaskTitle === 'ML test preparation')).toBe(true);
+    expect(removed).toHaveLength(1);
+    expect(removed[0]?.targetTaskTitle).toBe('ML test preparation');
+    expect(
+      changes.filter(
+        (c) =>
+          c.action !== 'delete' &&
+          (c.targetTaskId === 't2' || c.targetTaskTitle === 'ML test preparation')
+      )
+    ).toHaveLength(0);
+
+    const byTitle = (title: string) => moved.find((c) => c.title === title);
+    expect(byTitle('Lab record')?.scheduledFor).toBe('2026-12-01T12:30:00.000Z');
+    expect(byTitle('Hostel laundry')?.scheduledFor).toBe('2026-12-01T14:30:00.000Z');
+    expect(byTitle('OS reading')?.scheduledFor).toBe('2026-12-01T10:30:00.000Z');
+    expect(byTitle('Physics viva prep')).toBeUndefined();
 
     const mathsTask = added.find((c) => c.title.toLowerCase().includes('maths for ml'));
     expect(mathsTask).toBeDefined();
     expect(mathsTask?.effortMinutes).toBe(120);
     expect(mathsTask?.reminderOffsetMinutes).toBe(120);
     expect(mathsTask?.timeSlot).toBe('Night');
+    const mathsWhen = new Date(mathsTask?.scheduledFor ?? mathsTask?.deadline ?? '');
+    expect(mathsWhen.toISOString()).toBe('2026-12-01T15:30:00.000Z');
 
     const dsaTask = added.find((c) => c.title.toLowerCase().includes('dsa practice'));
     expect(dsaTask).toBeDefined();
     expect(dsaTask?.effortMinutes).toBe(60);
+
+    expect(added.length).toBeGreaterThanOrEqual(2);
+    expect(moved.length).toBeGreaterThanOrEqual(1);
+    expect(removed).toHaveLength(1);
   });
 
   it('splits a paragraph into a short title, an empty effort, a subtask, a deadline, and a reminder', () => {

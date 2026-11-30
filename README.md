@@ -28,7 +28,7 @@ docker compose up --build
 Open **http://localhost:3000** once the container starts.
 
 - `db` runs PostgreSQL 16 (`postgres:16-alpine`) with a healthcheck and named volume `rubi_pgdata`. Its port stays on the compose network, so a Postgres already listening on the computer is left alone.
-- `app` runs Prisma schema push (`db push`), an idempotent demo seed, and serves both the `/api/*` backend and the built React SPA on port `3000`. An empty database receives the four demo tasks the sample sentence moves, removes, and adds. Speech does not create those names unless they are spoken.
+- `app` runs Prisma schema push (`db push`), an idempotent demo seed, and serves both the `/api/*` backend and the built React SPA on port `3000`. The demo seed has five tasks. The sample sentence moves the non-urgent ones to tomorrow, removes ML test preparation, and adds Maths for ML assignment and DSA practice.
 - Downloaded model files persist in the named volume `rubi_models` (`RUBI_MODELS_DIR=/app/data/models`).
 - Docker does **not** install or start Ollama or a local speech server. `LOCAL_STT_URL` and `LOCAL_LLM_URL` point at `host.docker.internal` so a server you already run on the host can be reached. On Linux, Compose adds `host.docker.internal` via `extra_hosts`.
 - Optional keys and URLs belong in a `.env` file next to `docker-compose.yml` (see [.env.example](.env.example)). Compose forwards them into `app`. Keys can also be saved from the **Models** page and are stored only on the backend (masked in API responses).
@@ -148,6 +148,6 @@ All UI, backend routes, Prisma schema, provider catalog, transcript clean-up, fu
    - Task understanding: leave **Rules** in use. A downloaded Gemma (or similar) needs Ollama before **Use** will switch off Rules.
 5. Return to **Home**, click **Use sample sentence** (or speak it):
    > *"Aaj dost ka birthday hai, non-urgent tasks kal pe shift kar do. ML test next month hai, toh uski prep hata do. Maths for ML assignment add karo, kal raat 9 baje tak, do ghante ka kaam, do ghante pehle yaad dilana. DSA practice bhi add karo, ek ghanta."*
-6. Click **Review your changes**: inspect the `Moved`, `Removed`, and `New` cards, edit any field inline, verify **Total tasks**, then click **Approve all**.
-7. Home updates **Total tasks**, **Total time**, the reminder count, and the timezone. Test the 10-second **Undo** option if desired.
+6. Click **Review your changes**: inspect at least two `New` cards (Maths for ML assignment, DSA practice), three `Moved` cards (Lab record, Hostel laundry, OS reading — each keeping its own clock on tomorrow), and exactly one `Removed` card (ML test preparation). Verify **Total tasks** and **Total time**, then click **Approve all**.
+7. Home updates to **Total tasks 6** and a non-zero **Total time**, plus the reminder count and timezone. Test the 10-second **Undo** option if desired.
 8. Open **Tasks** to filter, search, complete a task (its subtasks complete with it), or add and edit tasks. Open **Settings** to switch `Light` / `Dark` / `System`, change the default reminder offset, or manage the **Dictionary**.
