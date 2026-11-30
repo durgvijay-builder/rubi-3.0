@@ -25,7 +25,9 @@ const UseProviderSchema = z.object({
 const TranscribeSchema = z.object({
   audioBase64: z.string().min(1),
   mimeType: z.string().optional().default('audio/webm'),
-  language: z.enum(['english', 'hindi', 'hinglish']).optional()
+  language: z.enum(['english', 'hindi', 'hinglish']).optional(),
+  /** Whisper-style translation to English (/audio/translations). */
+  translate: z.boolean().optional()
 });
 
 export function createModelsRouter(
@@ -370,7 +372,8 @@ export function createModelsRouter(
         model: active.config.model || active.catalog.defaultModel,
         language: parsed.data.language ?? active.config.language ?? 'hinglish',
         audioBase64: parsed.data.audioBase64,
-        mimeType: parsed.data.mimeType
+        mimeType: parsed.data.mimeType,
+        translate: parsed.data.translate === true
       });
 
       if (!result.transcript) {

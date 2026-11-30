@@ -167,6 +167,13 @@ function extractProviderError(status: number, rawBody: string): string {
 /**
  * Sends recorded audio to the configured Cloud or Local Speech-to-Text engine.
  */
+function supportsWhisperTranslate(providerId: string, model: string): boolean {
+  if (providerId === 'local-stt') return true;
+  if (providerId === 'openai' && /whisper/i.test(model)) return true;
+  if (providerId === 'groq' && /whisper-large-v3/i.test(model)) return true;
+  return false;
+}
+
 export async function transcribeAudioWithProvider(params: {
   providerId: string;
   apiKey: string | null;
@@ -175,6 +182,7 @@ export async function transcribeAudioWithProvider(params: {
   language: LanguagePreference;
   audioBase64: string;
   mimeType: string;
+  translate?: boolean;
 }): Promise<TranscriptionResult> {
   const entry = findCatalogEntry('stt', params.providerId);
   if (!entry) throw new Error(`Unknown speech provider: ${params.providerId}`);
@@ -271,20 +279,37 @@ export async function transcribeAudioWithProvider(params: {
   }
 
   // OpenAI-compatible multipart upload (Groq, OpenAI, Mistral, Gnani Prisma, Local STT)
-  const endpoint =
-    params.providerId === 'local-stt'
-      ? base
-      : `${base}/audio/transcriptions`;
+  const wantTranslate =
+    params.translate === true && supportsWhisperTranslate(params.providerId, params.model);
+  let modelName = params.model;
+  // Groq translations require whisper-large-v3 (turbo has no translation support).
+  if (wantTranslate && params.providerId === 'groq' && /turbo/i.test(modelName)) {
+    modelName = 'whisper-large-v3';
+  }
+
+  let endpoint: string;
+  if (params.providerId === 'local-stt') {
+    endpoint = wantTranslate
+      ? base.replace(/\/audio\/transcriptions\/?$/i, '/audio/translations')
+      : base;
+  } else {
+    endpoint = wantTranslate ? `${base}/audio/translations` : `${base}/audio/transcriptions`;
+  }
 
   const form = new FormData();
   form.append('file', new Blob([audioBuffer], { type: params.mimeType }), `capture.${ext}`);
-  form.append('model', params.model);
-  if (params.language !== 'hinglish') {
+  form.append('model', modelName);
+  if (!wantTranslate && params.language !== 'hinglish') {
     form.append('language', langMeta.iso639);
+  }
+  if (wantTranslate) {
+    form.append('language', 'en');
   }
   form.append(
     'prompt',
-    'Transcribe natural English, Hindi, or Hinglish task planning speech accurately.'
+    wantTranslate
+      ? 'Translate spoken English, Hindi, or Hinglish task planning speech into clear English.'
+      : 'Transcribe natural English, Hindi, or Hinglish task planning speech accurately.'
   );
 
   const headers: Record<string, string> = {};

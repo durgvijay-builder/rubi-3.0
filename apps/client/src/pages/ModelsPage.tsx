@@ -11,7 +11,14 @@ import {
   type ProviderStateDto,
   type ProviderStatusLabel
 } from '@rubi/shared';
-import { connectProvider, discoverModels, fetchModels, useProvider } from '../lib/api';
+import {
+  connectProvider,
+  discoverModels,
+  fetchModels,
+  getTranslateSpeechPreference,
+  setTranslateSpeechPreference,
+  useProvider
+} from '../lib/api';
 import { DataRegion, type RegionState } from '../components/DataRegion';
 import { ModelLibrary } from '../components/ModelLibrary';
 import { ProviderIcon } from '../components/ProviderIcon';
@@ -46,6 +53,17 @@ export function ModelsPage(): React.JSX.Element {
   const [activatingId, setActivatingId] = useState<string | null>(null);
   const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
   const [discovering, setDiscovering] = useState(false);
+  const [translateSpeech, setTranslateSpeech] = useState(() => getTranslateSpeechPreference());
+
+  const whisperTranslateSupported = (provider: ProviderStateDto | null): boolean => {
+    if (!provider || provider.catalog.job !== 'stt') return false;
+    const id = provider.catalog.id;
+    const model = (modelInput || provider.model || provider.catalog.defaultModel || '').toLowerCase();
+    if (id === 'local-stt') return true;
+    if (id === 'openai' && model.includes('whisper')) return true;
+    if (id === 'groq' && model.includes('whisper-large-v3')) return true;
+    return false;
+  };
 
   const loadModels = useCallback(async () => {
     setRegionState('loading');
@@ -544,6 +562,27 @@ export function ModelsPage(): React.JSX.Element {
                       ))}
                     </select>
                   </div>
+
+                  {whisperTranslateSupported(selectedProvider) && (
+                    <label className="flex items-start gap-3 text-token-sm text-ink cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={translateSpeech}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setTranslateSpeech(on);
+                          setTranslateSpeechPreference(on);
+                        }}
+                      />
+                      <span>
+                        <span className="font-medium">Translate speech to English</span>
+                        <span className="block text-token-xs text-muted mt-0.5">
+                          Uses Whisper translations. On Groq, turbo falls back to whisper-large-v3.
+                        </span>
+                      </span>
+                    </label>
+                  )}
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">

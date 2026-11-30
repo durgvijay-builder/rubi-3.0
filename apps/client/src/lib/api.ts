@@ -148,14 +148,30 @@ export async function useLibraryModel(id: string): Promise<{
   });
 }
 
+export const TRANSLATE_SPEECH_KEY = 'rubi.translateSpeech';
+
+export function getTranslateSpeechPreference(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.localStorage.getItem(TRANSLATE_SPEECH_KEY) === '1';
+}
+
+export function setTranslateSpeechPreference(on: boolean): void {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(TRANSLATE_SPEECH_KEY, on ? '1' : '0');
+}
+
 export async function transcribeAudio(input: {
   audioBase64: string;
   mimeType: string;
   language?: LanguagePreference;
+  translate?: boolean;
 }): Promise<{ transcript: string; confidence: number | null; providerId: string; language: LanguagePreference }> {
   return requestJson('/api/voice/transcribe', {
     method: 'POST',
-    body: JSON.stringify(input)
+    body: JSON.stringify({
+      ...input,
+      translate: input.translate ?? getTranslateSpeechPreference()
+    })
   });
 }
 
