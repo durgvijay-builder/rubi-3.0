@@ -100,11 +100,14 @@ Free-form Hindi or Hinglish that those rules do not cover: on **Models**, downlo
 
 Speech language: **Hinglish (en-IN)** is recommended (Settings → Language → Hinglish). Hindi (`hi-IN`) returns Devanagari, which R.U.B.I. converts automatically before it reads the sentence.
 
+Maintainer detail (modules, Check cards, Whisper translate, model merge): [Hinglish and Hindi understanding](docs/HINGLISH.md).
+
 ## Known limits
 
 - Rules do not understand arbitrary paraphrases.
 - Devanagari transliteration is rule-based.
 - Model quality depends on the model.
+- Gift, subtask, and some calendar paragraphs may still use older Rules patterns until the pipeline covers them.
 
 ## Local Development
 
@@ -131,14 +134,14 @@ TypeScript monorepo managed with `pnpm` workspaces:
 
 - `apps/client` — React 18, Vite, Tailwind CSS (backed by CSS custom properties for colors and sizes in `apps/client/src/styles/tokens.css`), Radix UI primitives, `lucide-react`, `motion/react`, and `sonner`.
 - `apps/server` — Node.js, Express, Prisma ORM, PostgreSQL 16. Serves `/api/*` and the compiled client bundle on port `3000`.
-- `packages/shared` — Shared TypeScript DTOs, Zod validation schemas, provider catalog, transcript clean-up, deterministic Hinglish rules engine, fuzzy task matcher, and dependency cycle checker.
+- `packages/shared` — Shared TypeScript DTOs, Zod validation schemas, provider catalog, Devanagari normalizer, Hinglish rules pipeline (`pipeline/`), legacy pattern fallback, fuzzy task matcher, schedule clash helpers, and dependency cycle checker.
 
 ## Key Capabilities
 
 - **Speech-to-text only (no TTS)**: Cloud providers (Groq, OpenAI, Deepgram, ElevenLabs, Mistral, Gnani Prisma), **Browser speech (free, needs internet)** via the Web Speech API (`en-IN`, `hi-IN`), a local OpenAI-compatible transcription URL (`LOCAL_STT_URL`), and a one-click download catalog of speech GGUF files. A downloaded file is transcribed from raw 16 kHz audio by the local speech program, streaming when the model supports it and using an NVIDIA GPU when one is present. That program is not part of a clone.
-- **Hybrid Task Understanding (Rules + LLM)**: Built-in offline **Rules** (default, no key) plus optional Cloud or local LLMs (Gemini, OpenAI, Groq, Anthropic, OpenRouter, any OpenAI-compatible URL, Ollama, LM Studio). Rules run first. A spoken task gets a short name, description, subtasks, schedule, deadline, and reminder. Effort is set only from spoken minutes or hours. The model does not invent a subject and does not copy an existing task. Checking a task done also checks its subtasks. If an external model is unreachable, R.U.B.I. falls back to Rules. Downloaded decision models run only through Ollama.
-- **Model library**: **On this computer** lists Recommended and All models (languages, size, accuracy, speed). **Download** streams the file into `RUBI_MODELS_DIR`. **Use** on a cloud card appears only after that provider is configured, and only one engine per job is active. `GET /api/models/discover` lists models from a running Ollama or LM Studio server.
-- **Mandatory Review Gate**: Nothing from voice is ever saved without approval. Review cards are tagged `New`, `Moved`, `Removed`, `Reminder`, `Done`, `Priority`, or `Choose` with inline `Edit`, `Reject`, `Approve`, `Approve all`, **Total tasks** and **Total time**, clash warnings, and dependency cycle blocking.
+- **Hybrid Task Understanding (Rules + LLM)**: Built-in offline **Rules** pipeline (default, no key) plus optional Cloud or local LLMs (Gemini, OpenAI, Groq default `openai/gpt-oss-120b`, Anthropic, OpenRouter, any OpenAI-compatible URL, Ollama, LM Studio). When a model is active it proposes cards; Rules validate ids, titles, and times. A spoken task gets a short name, description, subtasks, schedule, deadline, and reminder. Effort is set only from spoken minutes or hours. Unclear speech becomes a **Check** card, not a junk title. If a local model is unreachable, R.U.B.I. keeps Rules and says so in Review. Downloaded decision models run only through Ollama. Hindi/Hinglish downloads are tagged on Models (Qwen 2.5 7B recommended).
+- **Model library**: **On this computer** lists Recommended and All models (languages, size, accuracy, speed, tags). **Download** streams the file into `RUBI_MODELS_DIR`. **Use** on a cloud card appears only after that provider is configured, and only one engine per job is active. `GET /api/models/discover` lists models from a running Ollama or LM Studio server.
+- **Mandatory Review Gate**: Nothing from voice is ever saved without approval. Review cards are tagged `New`, `Moved`, `Removed`, `Reminder`, `Done`, `Priority`, `Choose`, or `Check` with inline `Edit`, `Reject`, `Approve`, `Approve all`, **Total tasks** and **Total time**, clash warnings, and dependency cycle blocking. Approve all skips `Check` cards.
 - **Time clash management**: Overlapping schedules are detected on half-open intervals (default 30 minutes when effort is unset). Review offers **Keep both**, **Move to** the next free IST slot (08:00–22:00, 15-minute steps, 7-day search), or **Pick another time**. Total time is work effort; overlaps are not merged.
 - **10-Second Undo & Activity Log**: Batch approvals snapshot prior state for instant atomic rollback within 10 seconds and log readable activity entries.
 - **Custom Dictionary & Spoken Corrections**: Handles fillers and spoken corrections (`"nahi"`, `"scratch that"`, `"actually"`) and applies custom Dictionary replacements (such as course or subject acronyms).

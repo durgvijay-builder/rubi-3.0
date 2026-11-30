@@ -1,5 +1,7 @@
 # Notes
 
+Maintainer notes for gates and unseen regressions. End-user docs: [README](README.md), [LOCAL_MODELS](docs/LOCAL_MODELS.md), [HINGLISH](docs/HINGLISH.md).
+
 ## Unseen baseline (before)
 
 Branch `hinglish-pipeline` tip after Phase 0 fixtures. Pipeline:
