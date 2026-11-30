@@ -112,6 +112,8 @@ export interface DashboardSummaryDto {
   totalMinutes: number;
   /** Open tasks with no effortMinutes; omitted by older servers. */
   withoutEstimateCount?: number;
+  /** Todo tasks overlapping another in the next 7 days. */
+  conflictCount?: number;
   upcomingReminders: ReminderDto[];
   recentCaptures: ActivityLogDto[];
 }

@@ -379,6 +379,7 @@ export * from './types.js';
 export * from './catalog.js';
 export * from './modelLibrary.js';
 export * from './rulesEngine.js';
+export * from './schedule.js';
 
 
 

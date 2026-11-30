@@ -10,6 +10,7 @@ import {
   MISSING_KEY_MESSAGE,
   ProposedChangeSchema,
   routeVoiceIntent,
+  annotateConflicts,
   validateBatchDependencies,
   type ProposedChange,
   type UnderstandResponseDto
@@ -141,6 +142,10 @@ export function createVoiceRouter(
         settings.defaultReminderOffsetMinutes ?? 30
       );
 
+      const now = new Date();
+      const annotated = annotateConflicts(changes, existingTasks, now);
+      changes = annotated.changes;
+
       const cycleCheck = validateBatchDependencies(existingTasks, changes);
       const addedAndMoved = changes.filter((c) => c.action !== 'delete');
       const totalMinutes = addedAndMoved.reduce((sum, c) => sum + (c.effortMinutes ?? 0), 0);
@@ -158,7 +163,8 @@ export function createVoiceRouter(
         commandAction,
         summary: {
           totalTasks: changes.length,
-          totalMinutes
+          totalMinutes,
+          conflictCount: annotated.conflictCount
         },
         cycleCheck,
         engineUsed

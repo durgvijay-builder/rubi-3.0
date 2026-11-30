@@ -14,6 +14,13 @@ import {
   type TaskDto,
   type TaskPriority
 } from './types.js';
+import {
+  DEFAULT_DURATION_MIN,
+  IST_OFFSET_MIN,
+  nextFreeSlot,
+  toInterval,
+  type Interval,
+} from './schedule.js';
 
 export interface DictionaryWord {
   spoken: string;
@@ -130,6 +137,7 @@ export interface UnderstandResponseDto {
   summary: {
     totalTasks: number;
     totalMinutes: number;
+    conflictCount?: number;
   };
   cycleCheck: CycleCheckResult;
   engineUsed: string;
@@ -1121,11 +1129,6 @@ export function limitEffortToSpokenWords(changes: ProposedChange[], transcript: 
   });
 }
 
-const DEFAULT_DURATION_MIN = 30;
-const IST_OFFSET_MIN = 330;
-const WORK_START_MIN = 8 * 60;
-const WORK_END_MIN = 22 * 60;
-
 type CommandAction = NonNullable<UnderstandResponseDto['commandAction']>;
 
 const PRONOUN_PATTERN = /\b(it|that|usko|use|uska|uski|iska|iski)\b/i;
@@ -1263,28 +1266,20 @@ function istMinuteOfDay(utcMs: number): number {
   return ((utcMs / 60_000 + IST_OFFSET_MIN) % 1440 + 1440) % 1440;
 }
 
-function roundUpTo15MinutesMs(utcMs: number): number {
-  return roundToNearest15Minutes(new Date(utcMs)).getTime();
-}
-
 function taskIntervalEnd(task: TaskDto): number {
-  if (!task.scheduledFor) return referenceDateNowFallback();
+  if (!task.scheduledFor) return Date.now();
   const start = Date.parse(task.scheduledFor);
   const duration = (task.effortMinutes ?? DEFAULT_DURATION_MIN) * 60_000;
   return start + duration;
 }
 
-let referenceDateNowFallback = () => Date.now();
-
-function busyIntervals(tasks: TaskDto[], skipId: string): Array<{ start: number; end: number }> {
-  const busy: Array<{ start: number; end: number }> = [];
+function busyIntervals(tasks: TaskDto[], skipId: string): Interval[] {
+  const busy: Interval[] = [];
   for (const task of tasks) {
-    if (task.id === skipId || task.status !== 'todo' || !task.scheduledFor) continue;
-    const start = Date.parse(task.scheduledFor);
-    const end = start + (task.effortMinutes ?? DEFAULT_DURATION_MIN) * 60_000;
-    busy.push({ start, end });
+    if (task.id === skipId) continue;
+    const iv = toInterval(task, task.id);
+    if (iv) busy.push(iv);
   }
-  busy.sort((a, b) => a.start - b.start);
   return busy;
 }
 
@@ -1293,30 +1288,15 @@ function nextFreeSlotForTask(
   tasks: TaskDto[],
   referenceDate: Date
 ): string | null {
-  const duration = (task.effortMinutes ?? DEFAULT_DURATION_MIN) * 60_000;
-  let t = roundUpTo15MinutesMs(Math.max(taskIntervalEnd(task), referenceDate.getTime()));
-  const limit = t + 7 * 24 * 60 * 60_000;
-  const busy = busyIntervals(tasks, task.id);
-
-  while (t < limit) {
-    let mod = istMinuteOfDay(t);
-    if (mod < WORK_START_MIN) {
-      const dayStart = t - mod * 60_000 + WORK_START_MIN * 60_000;
-      t = roundUpTo15MinutesMs(dayStart);
-      mod = istMinuteOfDay(t);
-    }
-    if (mod + duration / 60_000 > WORK_END_MIN) {
-      const nextDay = t - mod * 60_000 + 24 * 60 * 60_000 + WORK_START_MIN * 60_000;
-      t = roundUpTo15MinutesMs(nextDay);
-      continue;
-    }
-    const end = t + duration;
-    const clash = busy.some((b) => b.start < end && t < b.end);
-    if (!clash) return new Date(t).toISOString();
-    const latest = busy.filter((b) => b.start < end && t < b.end).map((b) => b.end);
-    t = roundUpTo15MinutesMs(Math.max(...latest, t + 15 * 60_000));
-  }
-  return null;
+  const durationMin = task.effortMinutes ?? DEFAULT_DURATION_MIN;
+  const desired = Math.max(taskIntervalEnd(task), referenceDate.getTime());
+  const slot = nextFreeSlot({
+    desiredStart: desired,
+    durationMin,
+    busy: busyIntervals(tasks, task.id),
+    now: referenceDate.getTime()
+  });
+  return slot != null ? new Date(slot).toISOString() : null;
 }
 
 function splitDeleteTargets(clause: string, tasks: TaskDto[]): string[] | null {
@@ -1450,7 +1430,6 @@ export function extractProposedChangesWithRules(
   existingTasks: TaskDto[],
   referenceDate: Date = new Date()
 ): { changes: ProposedChange[]; commandAction?: CommandAction } {
-  referenceDateNowFallback = () => referenceDate.getTime();
   const trimmed = cleanedTranscript.trim();
   if (!trimmed) return { changes: [] };
 
@@ -1775,9 +1754,7 @@ export function extractProposedChangesWithRules(
           editKind: 'next_free_slot',
           suggestedStart: suggested,
           previous: snapshotPrevious(target),
-          reason: suggested
-            ? clause
-            : `${clause}. Free-slot search arrives in Phase 3`
+          reason: clause
         });
         lastTarget = target;
         continue;

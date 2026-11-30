@@ -743,6 +743,8 @@ describe('Phase 2 voice edit commands', () => {
       REF
     ).changes[0];
     expect(change?.editKind).toBe('next_free_slot');
+    expect(ist(change?.scheduledFor)).toContain('Tue');
+    expect(ist(change?.scheduledFor)).toContain('01 Dec');
     expect(ist(change?.scheduledFor)).toContain('20:00');
   });
 
