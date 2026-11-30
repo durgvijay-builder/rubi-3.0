@@ -20,11 +20,12 @@ export const CreateTaskInputSchema = z.object({
   description: z.string().trim().max(2000).nullable().optional(),
   status: TaskStatusSchema.optional().default('todo'),
   priority: TaskPrioritySchema.optional().default('medium'),
-  effortMinutes: z.number().int().min(5).max(1440).optional().default(30),
+  effortMinutes: z.number().int().min(5).max(1440).nullable().optional(),
   timeSlot: z.string().trim().max(40).nullable().optional(),
   scheduledFor: z.string().datetime({ offset: true }).nullable().optional(),
   deadline: z.string().datetime({ offset: true }).nullable().optional(),
   reminderOffsetMinutes: z.number().int().min(0).max(10080).nullable().optional(),
+  remindAt: z.string().datetime({ offset: true }).nullable().optional(),
   subtasks: z.array(SubtaskInputSchema).optional().default([]),
   dependencyIds: z.array(z.string()).optional().default([])
 });
@@ -59,7 +60,7 @@ export interface TaskDto {
   description: string | null;
   status: TaskStatus;
   priority: TaskPriority;
-  effortMinutes: number;
+  effortMinutes: number | null;
   timeSlot: string | null;
   scheduledFor: string | null;
   deadline: string | null;
@@ -116,7 +117,8 @@ export interface DashboardSummaryDto {
 export const SAMPLE_VOICE_SENTENCE =
   'Aaj dost ka birthday hai, non-urgent tasks kal pe shift kar do. ML test next month hai, toh uski prep hata do. Maths for ML assignment add karo, kal raat 9 baje tak, do ghante ka kaam, do ghante pehle yaad dilana. DSA practice bhi add karo, ek ghanta.';
 
-export function formatDurationMinutes(totalMinutes: number): string {
+export function formatDurationMinutes(totalMinutes: number | null | undefined): string {
+  if (totalMinutes == null) return 'Not set';
   const safe = Math.max(0, Math.round(totalMinutes));
   const hours = Math.floor(safe / 60);
   const mins = safe % 60;

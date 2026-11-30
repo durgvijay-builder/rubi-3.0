@@ -1,5 +1,7 @@
 # Design System — R.U.B.I.
 
+Visual tokens only. How speech, tasks, and reminders behave is in [README.md](README.md).
+
 Mood: calm, clean, soft, editorial. Paper, one teal, one primary typeface.
 
 ## Colour Tokens

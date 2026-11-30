@@ -60,7 +60,7 @@ interface TaskFormState {
   title: string;
   description: string;
   priority: TaskPriority;
-  effortMinutes: number;
+  effortMinutes: number | null;
   deadlineLocal: string;
   reminderOffsetMinutes: string;
   subtasks: Array<{ title: string; done: boolean }>;
@@ -72,9 +72,9 @@ function emptyFormState(): TaskFormState {
     title: '',
     description: '',
     priority: 'medium',
-    effortMinutes: 30,
+    effortMinutes: null,
     deadlineLocal: '',
-    reminderOffsetMinutes: '30',
+    reminderOffsetMinutes: '',
     subtasks: [],
     dependencyIds: []
   };
@@ -160,7 +160,8 @@ export function TasksPage(): React.JSX.Element {
       description: form.description.trim() || null,
       status: editingTask?.status ?? 'todo',
       priority: form.priority,
-      effortMinutes: Math.max(5, Number(form.effortMinutes) || 30),
+      effortMinutes:
+        form.effortMinutes == null ? null : Math.max(5, Number(form.effortMinutes) || 5),
       timeSlot: null,
       scheduledFor: deadlineIso,
       deadline: deadlineIso,
@@ -231,7 +232,6 @@ export function TasksPage(): React.JSX.Element {
   };
 
   const activeTodo = tasks.filter((t) => t.status === 'todo');
-  const totalMinutes = activeTodo.reduce((acc, t) => acc + t.effortMinutes, 0);
 
   return (
     <div className="space-y-6 flex-1 flex flex-col">
@@ -241,7 +241,6 @@ export function TasksPage(): React.JSX.Element {
           <h1 className="text-token-2xl sm:text-token-3xl text-ink">Tasks</h1>
           <div className="flex items-center gap-4 text-token-sm text-muted tabular-nums">
             <span>Total tasks: {activeTodo.length}</span>
-            <span>Total time: {formatDurationMinutes(totalMinutes)}</span>
           </div>
         </div>
 
@@ -393,7 +392,7 @@ export function TasksPage(): React.JSX.Element {
                       {task.reminders.some((r) => !r.dismissed) && (
                         <span className="inline-flex items-center gap-1 text-accent">
                           <Bell className="w-3.5 h-3.5" aria-hidden={true} />
-                          Reminder
+                          Reminder {formatDeadline(task.reminders.find((r) => !r.dismissed)?.remindAt ?? null)}
                         </span>
                       )}
                       {task.subtasks.length > 0 && (
@@ -570,8 +569,14 @@ function TaskFormFields({
             min={5}
             max={1440}
             step={5}
-            value={form.effortMinutes}
-            onChange={(e) => setForm((p) => ({ ...p, effortMinutes: Number(e.target.value) }))}
+            placeholder="Not set"
+            value={form.effortMinutes ?? ''}
+            onChange={(e) =>
+              setForm((p) => ({
+                ...p,
+                effortMinutes: e.target.value === '' ? null : Number(e.target.value)
+              }))
+            }
             className="rubi-input h-control-md w-full px-3 text-token-sm tabular-nums"
           />
         </div>

@@ -113,18 +113,17 @@ export class InMemoryProviderStore implements ProviderStore {
   }
 
   async init(): Promise<void> {
-    // Default active STT: groq (cloud, no key -> Rule 3 triggers cleanly on fresh start)
-    if (!this.records.has(this.key('stt', 'groq'))) {
-      this.records.set(this.key('stt', 'groq'), {
+    if (!this.records.has(this.key('stt', 'browser-speech'))) {
+      this.records.set(this.key('stt', 'browser-speech'), {
         job: 'stt',
-        providerId: 'groq',
-        mode: 'cloud',
+        providerId: 'browser-speech',
+        mode: 'browser',
         apiKey: null,
-        baseUrl: 'https://api.groq.com/openai/v1',
-        model: 'whisper-large-v3-turbo',
+        baseUrl: null,
+        model: 'browser-speech',
         language: 'hinglish',
         isActive: true,
-        isConnected: false,
+        isConnected: true,
         lastTestedAt: null,
         lastError: null
       });
@@ -260,16 +259,16 @@ export class PrismaProviderStore implements ProviderStore {
     });
     if (!activeStt) {
       await this.prisma.providerConfig.upsert({
-        where: { job_providerId: { job: 'stt', providerId: 'groq' } },
-        update: { isActive: true },
+        where: { job_providerId: { job: 'stt', providerId: 'browser-speech' } },
+        update: { isActive: true, isConnected: true },
         create: {
           job: 'stt',
-          providerId: 'groq',
-          mode: 'cloud',
-          model: 'whisper-large-v3-turbo',
+          providerId: 'browser-speech',
+          mode: 'browser',
+          model: 'browser-speech',
           language: 'hinglish',
           isActive: true,
-          isConnected: false
+          isConnected: true
         }
       });
     }

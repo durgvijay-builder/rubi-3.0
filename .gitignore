@@ -8,6 +8,8 @@ build/
 .turbo/
 coverage/
 *.tsbuildinfo
+__pycache__/
+*.pyc
 
 # Logs
 logs/

@@ -54,6 +54,62 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+function mergeFloat32(chunks: Float32Array[]): Float32Array {
+  const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const merged = new Float32Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return merged;
+}
+
+function downsample(input: Float32Array, fromRate: number, toRate: number): Float32Array {
+  if (fromRate === toRate || input.length === 0) return input;
+  const ratio = fromRate / toRate;
+  const length = Math.max(1, Math.floor(input.length / ratio));
+  const output = new Float32Array(length);
+  for (let index = 0; index < length; index += 1) {
+    const start = Math.floor(index * ratio);
+    const end = Math.min(input.length, Math.floor((index + 1) * ratio));
+    let sum = 0;
+    let count = 0;
+    for (let sample = start; sample < end; sample += 1) {
+      sum += input[sample] ?? 0;
+      count += 1;
+    }
+    output[index] = count > 0 ? sum / count : 0;
+  }
+  return output;
+}
+
+function encodeWav(samples: Float32Array, sampleRate: number): Blob {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeText = (offset: number, text: string): void => {
+    for (let index = 0; index < text.length; index += 1) view.setUint8(offset + index, text.charCodeAt(index));
+  };
+  writeText(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeText(8, 'WAVE');
+  writeText(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeText(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  for (let index = 0; index < samples.length; index += 1) {
+    const clamped = Math.max(-1, Math.min(1, samples[index] ?? 0));
+    view.setInt16(44 + index * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -91,6 +147,7 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const pcmStopRef = useRef<(() => void) | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const browserTranscriptRef = useRef<string>('');
@@ -123,6 +180,7 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
       streamRef.current = null;
     }
     mediaRecorderRef.current = null;
+    pcmStopRef.current = null;
     chunksRef.current = [];
   }, []);
 
@@ -241,20 +299,77 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
         return;
       }
 
-      // Path B: Cloud or Local STT via MediaRecorder -> /api/voice/transcribe
+      // Path B: Cloud or Local STT. Local models receive raw 16 kHz audio.
+      // A compressed browser recording is a poor match for the same speech file.
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         setError('Microphone capture is not available in this browser. Type below instead.');
         return;
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        });
         streamRef.current = stream;
         const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
           ? 'audio/webm;codecs=opus'
           : MediaRecorder.isTypeSupported('audio/webm')
             ? 'audio/webm'
             : '';
+        const useRawAudio = activeStt.catalog.id === 'library-stt' && typeof AudioContext !== 'undefined';
+        if (useRawAudio) {
+          const audioContext = new AudioContext();
+          const source = audioContext.createMediaStreamSource(stream);
+          const processor = audioContext.createScriptProcessor(4096, 1, 1);
+          const silent = audioContext.createGain();
+          silent.gain.value = 0;
+          const pcmChunks: Float32Array[] = [];
+          processor.onaudioprocess = (event) => {
+            pcmChunks.push(new Float32Array(event.inputBuffer.getChannelData(0)));
+          };
+          source.connect(processor);
+          processor.connect(silent);
+          silent.connect(audioContext.destination);
+          pcmStopRef.current = () => {
+            pcmStopRef.current = null;
+            processor.disconnect();
+            source.disconnect();
+            silent.disconnect();
+            const sampleRate = audioContext.sampleRate;
+            void audioContext.close();
+            cleanupMedia();
+            const samples = downsample(mergeFloat32(pcmChunks), sampleRate, 16000);
+            if (samples.length < 1600) {
+              setError('No speech detected. Try again.');
+              setPhase('ready');
+              return;
+            }
+            const blob = encodeWav(samples, 16000);
+            setPhase('transcribing');
+            void blobToBase64(blob)
+              .then((audioBase64) => transcribeAudio({ audioBase64, mimeType: 'audio/wav', language }))
+              .then((result) => {
+                setTranscript(result.transcript);
+                setConfidence(result.confidence);
+                setPhase('ready');
+                onReadyRef.current?.(result.transcript, result.confidence);
+              })
+              .catch((err: Error) => {
+                if (err.message === MISSING_KEY_MESSAGE) setMissingKeyError(true);
+                setError(err.message);
+                setPhase('ready');
+              });
+          };
+          setTranscript('');
+          setPhase('listening');
+          return;
+        }
+
         const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
         chunksRef.current = [];
 
@@ -319,6 +434,10 @@ export function useVoiceCapture(onTranscriptReady?: (text: string, confidence: n
     userStoppedRef.current = true;
     if (recognitionRef.current) {
       recognitionRef.current.stop();
+      return;
+    }
+    if (pcmStopRef.current) {
+      pcmStopRef.current();
       return;
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {

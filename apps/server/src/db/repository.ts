@@ -123,7 +123,11 @@ function computeReminderDate(task: {
   deadline?: string | null;
   scheduledFor?: string | null;
   reminderOffsetMinutes?: number | null;
+  remindAt?: string | null;
 }): Date | null {
+  if (task.remindAt && !Number.isNaN(Date.parse(task.remindAt))) {
+    return new Date(task.remindAt);
+  }
   if (task.reminderOffsetMinutes == null) return null;
   const anchorIso = task.deadline ?? task.scheduledFor;
   if (!anchorIso) return null;
@@ -244,7 +248,7 @@ export class InMemoryTaskRepository implements TaskRepository {
       description: input.description ?? null,
       status: input.status ?? 'todo',
       priority: input.priority ?? 'medium',
-      effortMinutes: input.effortMinutes ?? 30,
+      effortMinutes: input.effortMinutes ?? null,
       timeSlot: input.timeSlot ?? null,
       scheduledFor: input.scheduledFor ?? null,
       deadline: input.deadline ?? null,
@@ -285,12 +289,14 @@ export class InMemoryTaskRepository implements TaskRepository {
       input.scheduledFor !== undefined ||
       input.deadline !== undefined ||
       input.reminderOffsetMinutes !== undefined ||
+      input.remindAt !== undefined ||
       input.title !== undefined
     ) {
       const remindAt = computeReminderDate({
         scheduledFor: nextScheduled,
         deadline: nextDeadline,
-        reminderOffsetMinutes: nextOffset
+        reminderOffsetMinutes: nextOffset,
+        remindAt: input.remindAt
       });
       nextReminders = remindAt
         ? [
@@ -329,7 +335,9 @@ export class InMemoryTaskRepository implements TaskRepository {
               done: Boolean(s.done),
               position: idx
             }))
-          : existing.subtasks,
+          : input.status === 'done'
+            ? existing.subtasks.map((subtask) => ({ ...subtask, done: true }))
+            : existing.subtasks,
       reminders: nextReminders,
       dependencyIds: nextDeps
     };
@@ -357,7 +365,7 @@ export class InMemoryTaskRepository implements TaskRepository {
     const todayTasks = await this.listTasks({ filter: 'today' });
     const todoActive = active.filter((t) => t.status === 'todo');
     const completedTasks = active.filter((t) => t.status === 'done').length;
-    const totalMinutes = todoActive.reduce((sum, t) => sum + t.effortMinutes, 0);
+    const totalMinutes = todoActive.reduce((sum, t) => sum + (t.effortMinutes ?? 0), 0);
     const upcomingReminders = (await this.listReminders(true)).slice(0, 5);
     const recentCaptures = this.activities.slice(0, 5);
 
@@ -456,7 +464,7 @@ export class PrismaTaskRepository implements TaskRepository {
     description: string | null;
     status: string;
     priority: string;
-    effortMinutes: number;
+    effortMinutes: number | null;
     timeSlot: string | null;
     scheduledFor: Date | null;
     deadline: Date | null;
@@ -582,7 +590,7 @@ export class PrismaTaskRepository implements TaskRepository {
         description: input.description ?? null,
         status: input.status ?? 'todo',
         priority: input.priority ?? 'medium',
-        effortMinutes: input.effortMinutes ?? 30,
+        effortMinutes: input.effortMinutes ?? null,
         timeSlot: input.timeSlot ?? null,
         scheduledFor: input.scheduledFor ? new Date(input.scheduledFor) : null,
         deadline: input.deadline ? new Date(input.deadline) : null,
@@ -640,19 +648,23 @@ export class PrismaTaskRepository implements TaskRepository {
       input.scheduledFor !== undefined ||
       input.deadline !== undefined ||
       input.reminderOffsetMinutes !== undefined ||
+      input.remindAt !== undefined ||
       input.title !== undefined;
 
     const remindAt = shouldRefreshReminder
       ? computeReminderDate({
           scheduledFor: nextScheduled,
           deadline: nextDeadline,
-          reminderOffsetMinutes: nextOffset
+          reminderOffsetMinutes: nextOffset,
+          remindAt: input.remindAt
         })
       : null;
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (input.subtasks !== undefined) {
         await tx.subtask.deleteMany({ where: { taskId: id } });
+      } else if (input.status === 'done') {
+        await tx.subtask.updateMany({ where: { taskId: id }, data: { done: true } });
       }
       if (input.dependencyIds !== undefined) {
         await tx.taskDependency.deleteMany({ where: { taskId: id } });
@@ -733,7 +745,7 @@ export class PrismaTaskRepository implements TaskRepository {
     const todayTasks = await this.listTasks({ filter: 'today' });
     const todoActive = active.filter((t) => t.status === 'todo');
     const completedTasks = active.filter((t) => t.status === 'done').length;
-    const totalMinutes = todoActive.reduce((sum, t) => sum + t.effortMinutes, 0);
+    const totalMinutes = todoActive.reduce((sum, t) => sum + (t.effortMinutes ?? 0), 0);
     const upcomingReminders = (await this.listReminders(true)).slice(0, 5);
     const recentCaptures = await this.listActivities(5);
 

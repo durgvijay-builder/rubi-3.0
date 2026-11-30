@@ -3,6 +3,7 @@ import { Bell, Check, Clock, Mic, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   formatDurationMinutes,
+  SAMPLE_VOICE_SENTENCE,
   MISSING_KEY_MESSAGE,
   type CycleCheckResult,
   type DashboardSummaryDto,
@@ -341,6 +342,21 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
             <div className="flex flex-wrap items-center justify-end gap-3">
               <button
                 type="button"
+                disabled={
+                  voice.phase === 'listening' ||
+                  voice.phase === 'transcribing' ||
+                  voice.phase === 'understanding'
+                }
+                onClick={() => {
+                  voice.setTranscript(SAMPLE_VOICE_SENTENCE);
+                  void runUnderstanding(SAMPLE_VOICE_SENTENCE, null);
+                }}
+                className="rubi-btn-secondary h-control-sm px-4 text-token-sm"
+              >
+                Use sample sentence
+              </button>
+              <button
+                type="button"
                 data-tour="review-anchor"
                 disabled={
                   !voice.transcript.trim() ||
@@ -444,18 +460,12 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
       <section
         aria-label="Summary"
         data-tour="home-summary"
-        className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-y border-hairline py-5"
+        className="grid grid-cols-3 gap-4 border-y border-hairline py-5"
       >
         <div className="space-y-1">
           <p className="text-token-xs text-muted">Total tasks</p>
           <p className="text-token-2xl font-medium text-ink tabular-nums">
             {summary ? summary.totalTasks : 0}
-          </p>
-        </div>
-        <div className="space-y-1">
-          <p className="text-token-xs text-muted">Total time</p>
-          <p className="text-token-2xl font-medium text-ink tabular-nums">
-            {summary ? formatDurationMinutes(summary.totalMinutes) : '0m'}
           </p>
         </div>
         <div className="space-y-1">

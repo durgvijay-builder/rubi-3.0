@@ -19,6 +19,87 @@ os.dup2(2, 1)
 import transcribe_cpp
 
 
+def preferred_device():
+    try:
+        devices = transcribe_cpp.backends()
+    except Exception:
+        return None
+    discrete = [
+        device
+        for device in devices
+        if device.device_type == "gpu" and "nvidia" in (device.description or "").lower()
+    ]
+    if discrete:
+        return discrete[0]
+    gpus = [device for device in devices if device.device_type == "gpu"]
+    return gpus[0] if gpus else None
+
+
+def open_model(model_path: str):
+    device = preferred_device()
+    if device is not None:
+        try:
+            return transcribe_cpp.Model(model_path, backend="vulkan", device=device)
+        except Exception:
+            pass
+    return transcribe_cpp.Model(model_path, backend="auto")
+
+
+def trim_edges(samples: array.array) -> array.array:
+    sample_rate = 16000
+    if len(samples) < sample_rate // 5:
+        return samples
+    window = sample_rate // 50
+    threshold = 0.015
+
+    def loud(start: int) -> bool:
+        end = min(len(samples), start + window)
+        if end <= start:
+            return False
+        total = 0.0
+        for index in range(start, end):
+            value = samples[index]
+            total += value * value
+        return (total / (end - start)) ** 0.5 >= threshold
+
+    first = 0
+    while first < len(samples) and not loud(first):
+        first += window
+    last = len(samples)
+    while last > first and not loud(max(0, last - window)):
+        last -= window
+    pad = int(sample_rate * 0.2)
+    start = max(0, first - pad)
+    end = min(len(samples), last + pad)
+    if end - start < sample_rate // 5:
+        return samples
+    return samples[start:end]
+
+
+def transcribe_samples(model, samples: array.array, language: str | None) -> str:
+    samples = trim_edges(samples)
+    if not getattr(model.capabilities, "supports_streaming", False):
+        result = transcribe_cpp.transcribe(model, samples, language=language, timestamps="none")
+        return (result.text or "").strip()
+
+    session = model.session()
+    try:
+        stream = session.stream(language=language, timestamps="none")
+        step = 8000
+        for start in range(0, len(samples), step):
+            stream.feed(samples[start : start + step])
+        stream.finalize()
+        text = stream.text().full or ""
+        stream.reset()
+        return text.strip()
+    except Exception:
+        pass
+    finally:
+        session.close()
+    result = transcribe_cpp.transcribe(model, samples, language=language, timestamps="none")
+    return (result.text or "").strip()
+
+
 def main() -> None:
     model = None
     loaded_path = None
@@ -34,19 +115,13 @@ def main() -> None:
             if model is None or loaded_path != model_path:
                 if model is not None:
                     model.close()
-                model = transcribe_cpp.Model(model_path, backend="cpu")
+                model = open_model(model_path)
                 loaded_path = model_path
             pcm = open(request["pcm"], "rb").read()
             samples = array.array("f")
             samples.frombytes(pcm)
             language = request.get("language") or None
-            result = transcribe_cpp.transcribe(
-                model,
-                samples,
-                language=language,
-                timestamps="none",
-            )
-            payload = {"ok": True, "text": (result.text or "").strip()}
+            payload = {"ok": True, "text": transcribe_samples(model, samples, language)}
         except Exception as err:
             payload = {"ok": False, "error": str(err)}
         protocol.write(json.dumps(payload) + "\n")

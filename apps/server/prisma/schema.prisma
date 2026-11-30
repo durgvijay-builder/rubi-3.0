@@ -13,7 +13,7 @@ model Task {
   description           String?
   status                String           @default("todo") // todo | done | cancelled
   priority              String           @default("medium") // low | medium | high | urgent
-  effortMinutes         Int              @default(30)
+  effortMinutes         Int?
   timeSlot              String?          // Morning | Afternoon | Evening | Night
   scheduledFor          DateTime?
   deadline              DateTime?

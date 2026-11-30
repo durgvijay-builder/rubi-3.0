@@ -3,6 +3,9 @@ import { z } from 'zod';
 import {
   cleanTranscript,
   extractProposedChangesWithRules,
+  applySpokenReminders,
+  groundProposedChanges,
+  limitEffortToSpokenWords,
   MISSING_KEY_MESSAGE,
   ProposedChangeSchema,
   routeVoiceIntent,
@@ -85,19 +88,33 @@ export function createVoiceRouter(
           });
 
           if (llmChanges.length > 0) {
-            // Reconcile and enrich: combine LLM understanding with Rules' exact dates/reminders
-            changes = llmChanges.map((lc, idx) => {
-              const ruleMatch = rulesResult.changes[idx];
-              return {
-                ...lc,
-                effortMinutes: lc.effortMinutes || ruleMatch?.effortMinutes || 30,
-                deadline: lc.deadline || ruleMatch?.deadline || null,
-                scheduledFor: lc.scheduledFor || ruleMatch?.scheduledFor || null,
-                reminderOffsetMinutes:
-                  lc.reminderOffsetMinutes ?? ruleMatch?.reminderOffsetMinutes ?? null
-              };
-            });
-            engineUsed = activeLlm.catalog.name;
+            const llmCopiedTheParagraph = llmChanges.some((change) => change.title.trim().split(/\s+/).length > 10);
+            if (llmCopiedTheParagraph && rulesResult.changes.length > 0) {
+              changes = rulesResult.changes;
+              engineUsed = 'Rules';
+            } else {
+              changes = llmChanges.map((lc, idx) => {
+                const ruleMatch =
+                  rulesResult.changes.find(
+                    (rule) =>
+                      rule.action === lc.action &&
+                      (rule.title.toLowerCase() === lc.title.toLowerCase() ||
+                        rule.targetTaskId === lc.targetTaskId)
+                  ) ?? rulesResult.changes[idx];
+                const llmTitleIsLong = lc.title.trim().split(/\s+/).length > 8;
+                return {
+                  ...lc,
+                  title: llmTitleIsLong && ruleMatch ? ruleMatch.title : lc.title,
+                  description: lc.description || ruleMatch?.description || null,
+                  subtasks: lc.subtasks?.length ? lc.subtasks : ruleMatch?.subtasks ?? [],
+                  deadline: lc.deadline || ruleMatch?.deadline || null,
+                  scheduledFor: lc.scheduledFor || ruleMatch?.scheduledFor || null,
+                  reminderOffsetMinutes: ruleMatch?.reminderOffsetMinutes ?? lc.reminderOffsetMinutes ?? null,
+                  remindAt: ruleMatch?.remindAt ?? lc.remindAt ?? null
+                };
+              });
+              engineUsed = activeLlm.catalog.name;
+            }
           } else if (rulesResult.changes.length > 0) {
             changes = rulesResult.changes;
             engineUsed = 'Rules';
@@ -114,9 +131,18 @@ export function createVoiceRouter(
         }
       }
 
+      changes = limitEffortToSpokenWords(changes, cleanedTranscript);
+      changes = groundProposedChanges(changes, cleanedTranscript, existingTasks);
+      changes = applySpokenReminders(
+        changes,
+        cleanedTranscript,
+        new Date(),
+        settings.defaultReminderOffsetMinutes ?? 30
+      );
+
       const cycleCheck = validateBatchDependencies(existingTasks, changes);
       const addedAndMoved = changes.filter((c) => c.action !== 'delete');
-      const totalMinutes = addedAndMoved.reduce((sum, c) => sum + (c.effortMinutes ?? 30), 0);
+      const totalMinutes = addedAndMoved.reduce((sum, c) => sum + (c.effortMinutes ?? 0), 0);
 
       await taskRepo.addActivity({
         type: 'voice_capture',
@@ -176,11 +202,12 @@ export function createVoiceRouter(
             description: ch.description ?? null,
             status: ch.status ?? 'todo',
             priority: ch.priority ?? 'medium',
-            effortMinutes: ch.effortMinutes ?? 30,
+            effortMinutes: ch.effortMinutes ?? null,
             timeSlot: ch.timeSlot ?? null,
             scheduledFor: ch.scheduledFor ?? null,
             deadline: ch.deadline ?? null,
             reminderOffsetMinutes: ch.reminderOffsetMinutes ?? null,
+            remindAt: ch.remindAt ?? null,
             subtasks: ch.subtasks ?? [],
             dependencyIds: ch.dependencyIds ?? []
           });
@@ -196,6 +223,7 @@ export function createVoiceRouter(
             scheduledFor: ch.scheduledFor,
             deadline: ch.deadline,
             reminderOffsetMinutes: ch.reminderOffsetMinutes,
+            remindAt: ch.remindAt,
             subtasks: ch.subtasks,
             dependencyIds: ch.dependencyIds
           });

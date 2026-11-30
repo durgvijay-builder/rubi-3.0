@@ -53,8 +53,7 @@ export function ReviewPanel({
 }: ReviewPanelProps): React.JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const activeTimeChanges = changes.filter((c) => c.action !== 'delete');
-  const totalMinutes = activeTimeChanges.reduce((sum, c) => sum + (c.effortMinutes ?? 30), 0);
+  const [subtaskDraft, setSubtaskDraft] = useState('');
 
   return (
     <section
@@ -74,10 +73,6 @@ export function ReviewPanel({
         <div className="flex items-center gap-4 text-token-sm tabular-nums shrink-0">
           <span className="text-muted">
             Total tasks: <strong className="text-ink font-medium">{changes.length}</strong>
-          </span>
-          <span className="text-muted">
-            Total time:{' '}
-            <strong className="text-ink font-medium">{formatDurationMinutes(totalMinutes)}</strong>
           </span>
         </div>
       </div>
@@ -146,19 +141,32 @@ export function ReviewPanel({
                       </span>
                       <p className="text-token-base font-medium text-ink">{change.title}</p>
                     </div>
+                    {change.description && (
+                      <p className="text-token-sm text-muted">{change.description}</p>
+                    )}
+                    {(change.subtasks ?? []).length > 0 && (
+                      <ul className="text-token-xs text-ink space-y-0.5">
+                        {(change.subtasks ?? []).map((subtask) => (
+                          <li key={subtask.title}>Subtask: {subtask.title}</li>
+                        ))}
+                      </ul>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-token-xs text-muted">
                       <span className="capitalize">{change.priority}</span>
                       <span className="inline-flex items-center gap-1 tabular-nums">
                         <Clock className="w-3.5 h-3.5" aria-hidden={true} />
-                        {formatDurationMinutes(change.effortMinutes ?? 30)}
+                        {formatDurationMinutes(change.effortMinutes)}
                       </span>
                       {change.timeSlot && <span>{change.timeSlot}</span>}
-                      {change.deadline && <span>{formatIso(change.deadline)}</span>}
-                      {change.reminderOffsetMinutes != null && (
+                      {change.scheduledFor && <span>Scheduled {formatIso(change.scheduledFor)}</span>}
+                      {change.deadline && <span>Due {formatIso(change.deadline)}</span>}
+                      {(change.remindAt || change.reminderOffsetMinutes != null) && (
                         <span className="inline-flex items-center gap-1 text-accent tabular-nums">
                           <Bell className="w-3.5 h-3.5" aria-hidden={true} />
-                          {change.reminderOffsetMinutes}m before
+                          {change.remindAt
+                            ? `Reminder ${formatIso(change.remindAt)}`
+                            : `${change.reminderOffsetMinutes}m before`}
                         </span>
                       )}
                     </div>
@@ -239,14 +247,45 @@ export function ReviewPanel({
                         min={5}
                         max={1440}
                         step={5}
-                        value={change.effortMinutes ?? 30}
+                        placeholder="Not set"
+                        value={change.effortMinutes ?? ''}
                         onChange={(e) =>
                           onUpdateChange(change.id, {
-                            effortMinutes: Math.max(5, Number(e.target.value) || 30)
+                            effortMinutes:
+                              e.target.value === '' ? null : Math.max(5, Number(e.target.value) || 5)
                           })
                         }
                         className="rubi-input h-control-sm w-full px-2.5 text-token-sm tabular-nums"
                       />
+                    </div>
+                    <div className="sm:col-span-3 space-y-2">
+                      <label className="text-token-xs text-muted block" htmlFor={`edit-subtask-${change.id}`}>
+                        Subtasks
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          id={`edit-subtask-${change.id}`}
+                          type="text"
+                          value={subtaskDraft}
+                          placeholder="Add subtask"
+                          onChange={(e) => setSubtaskDraft(e.target.value)}
+                          className="rubi-input h-control-sm flex-1 px-3 text-token-sm"
+                        />
+                        <button
+                          type="button"
+                          className="rubi-btn-secondary h-control-sm px-3 text-token-xs"
+                          onClick={() => {
+                            const title = subtaskDraft.trim();
+                            if (!title) return;
+                            onUpdateChange(change.id, {
+                              subtasks: [...(change.subtasks ?? []), { title, done: false }]
+                            });
+                            setSubtaskDraft('');
+                          }}
+                        >
+                          Add
+                        </button>
+                      </div>
                     </div>
                     <div className="space-y-1">
                       <label htmlFor={`edit-rem-${change.id}`} className="text-token-xs text-muted block">

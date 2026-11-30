@@ -2,7 +2,7 @@
 FROM node:20-alpine AS builder
 
 RUN apk add --no-cache openssl
-RUN corepack enable && corepack prepare pnpm@10.12.1 --activate
+RUN corepack enable && corepack prepare pnpm@12.15.0 --activate
 WORKDIR /app
 
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./

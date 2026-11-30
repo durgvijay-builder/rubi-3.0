@@ -1,5 +1,22 @@
 # Use a local model
 
+## Software
+
+The app itself needs Node.js 20 or newer and pnpm. A downloaded model also needs the program that runs it:
+
+| Job | Software |
+| --- | --- |
+| Task understanding | [Ollama](https://ollama.com) |
+| Speech to text | Python 3.12, ffmpeg, and the speech program in section 2 |
+
+What these programs do once **Use** is on:
+
+- A decision model only adds or changes a task the person said. It does not invent a subject, and it updates an existing task instead of adding a copy. A spoken reminder ("tomorrow at 7", "kal 7 baje", "2 hours before") is saved on that task. "Remind me" with no clock uses the offset in Settings. Marking a task done marks its subtasks done.
+- Speech records raw 16 kHz mono audio, not a compressed browser recording. A streaming model is fed in short pieces. An NVIDIA GPU is used when that chip is present. Hinglish leaves language detection to the model. English uses `en-US` and Hindi uses `hi-IN`.
+- Home and Tasks show a task count. They do not show a total of hours.
+
+The rest of the product behavior is in the [README](../README.md).
+
 You do not edit any code. Install the programs below, then use **Models** in the app. R.U.B.I. saves downloads in `apps/server/data/models` and runs them with those programs.
 
 A clone from GitHub does not include model files or these programs.
@@ -58,7 +75,7 @@ Start the app with `pnpm dev` if it is not already running.
 
 Open **Models → Speech to text → On this computer**. Click **Download**, then **Use**.
 
-The first transcription loads the file, so that one takes longer. Browser speech and cloud speech still work if this program is missing.
+The microphone is sent to that program as 16 kHz mono audio. A streaming model receives it in short pieces, and an NVIDIA GPU is used when the computer has one. The first transcription loads the file, so that one takes longer. Browser speech and cloud speech still work if this program is missing. The next time the server starts, a model already marked in use is selected again when the file and this program are still there.
 
 ## 3. What you do not change
 

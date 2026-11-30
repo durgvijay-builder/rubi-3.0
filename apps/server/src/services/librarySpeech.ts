@@ -116,8 +116,7 @@ class SpeechWorker {
         PYTHONPATH: runtime.pythonPath,
         PYTHONIOENCODING: 'utf-8',
         PYTHONWARNINGS: 'ignore',
-        TRANSCRIBE_LIBRARY: runtime.dll,
-        TRANSCRIBE_BACKEND: 'cpu'
+        TRANSCRIBE_LIBRARY: runtime.dll
       }
     });
     this.child = child;

@@ -71,13 +71,24 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       const port = typeof address === 'object' && address ? address.port : 0;
       const base = `http://127.0.0.1:${port}`;
 
-      // Fresh models overview: groq active with Needs key, rules active with In use
+      // Fresh models overview: browser speech is in use, rules stay in use
       const models = await fetch(`${base}/api/models`).then(
-        (r) => r.json() as Promise<{ activeStt: { status: string; hasKey: boolean }; activeLlm: { catalog: { id: string } } }>
+        (r) =>
+          r.json() as Promise<{
+            activeStt: { status: string; hasKey: boolean; catalog: { id: string } };
+            activeLlm: { catalog: { id: string } };
+          }>
       );
-      expect(models.activeStt.status).toBe('Needs key');
-      expect(models.activeStt.hasKey).toBe(false);
+      expect(models.activeStt.catalog.id).toBe('browser-speech');
+      expect(models.activeStt.status).toBe('In use');
       expect(models.activeLlm.catalog.id).toBe('rules');
+
+      await providerStore.saveConfig({
+        job: 'stt',
+        providerId: 'groq',
+        isActive: true,
+        isConnected: false
+      });
 
       // Transcribing without a key returns exact Rule 3 message
       const noKeyRes = await fetch(`${base}/api/voice/transcribe`, {

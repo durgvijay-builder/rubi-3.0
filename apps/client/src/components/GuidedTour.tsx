@@ -39,7 +39,7 @@ const TOUR_STEPS: TourStep[] = [
     route: 'home',
     selector: '[data-tour="home-summary"]',
     title: 'Totals and reminders',
-    body: 'Total tasks, total time, reminders, and timezone sit here so you can see the day at a glance. Upcoming reminders also fire as toasts and browser notifications while the app is open.'
+    body: 'Total tasks, reminders, and timezone sit here so you can see the day at a glance. Upcoming reminders also fire as toasts and browser notifications while the app is open.'
   },
   {
     id: 'tasks-page',
