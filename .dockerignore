@@ -1,6 +1,6 @@
-node_modules
-dist
-build
+**/node_modules
+**/dist
+**/build
 .git
 .env
 .env.*
@@ -18,3 +18,7 @@ GEMINI.md
 design
 coverage
 logs
+apps/server/data
+**/*.log
+**/.DS_Store
+**/Thumbs.db
