@@ -571,6 +571,215 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
     }
   });
 
+  it('annotates clashes on understand and schedule/check without writes', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    const before = await taskRepo.listTasks();
+    const seedSummary = await taskRepo.getSummary();
+    expect(seedSummary.conflictCount ?? 0).toBe(0);
+
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      const understandRes = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          transcript:
+            'Add chemistry notes tomorrow at 6 pm for 1 hour. Add biology notes tomorrow at 6 pm for 1 hour.'
+        })
+      });
+      expect(understandRes.status).toBe(200);
+      const understood = (await understandRes.json()) as UnderstandResponseDto;
+      expect(understood.summary.conflictCount).toBe(2);
+      expect(understood.changes.every((c) => (c.conflicts?.length ?? 0) > 0)).toBe(true);
+      expect((await taskRepo.listTasks()).map((t) => t.id).sort()).toEqual(
+        before.map((t) => t.id).sort()
+      );
+
+      const checkRes = await fetch(`${base}/api/schedule/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ changes: understood.changes })
+      });
+      expect(checkRes.status).toBe(200);
+      const checked = (await checkRes.json()) as {
+        summary: { conflictCount?: number };
+        changes: UnderstandResponseDto['changes'];
+      };
+      expect(checked.summary.conflictCount).toBe(2);
+      expect(checked.changes.every((c) => (c.conflicts?.length ?? 0) > 0)).toBe(true);
+      expect((await taskRepo.listTasks()).map((t) => t.id).sort()).toEqual(
+        before.map((t) => t.id).sort()
+      );
+
+      await taskRepo.createTask({
+        title: 'Overlap A',
+        status: 'todo',
+        priority: 'medium',
+        effortMinutes: 60,
+        scheduledFor: '2026-12-01T12:30:00.000Z',
+        subtasks: [],
+        dependencyIds: []
+      });
+      await taskRepo.createTask({
+        title: 'Overlap B',
+        status: 'todo',
+        priority: 'medium',
+        effortMinutes: 60,
+        scheduledFor: '2026-12-01T12:30:00.000Z',
+        subtasks: [],
+        dependencyIds: []
+      });
+      const overlapSummary = await fetch(`${base}/api/tasks/summary`).then(
+        (r) => r.json() as Promise<{ conflictCount?: number }>
+      );
+      expect(overlapSummary.conflictCount).toBe(2);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('batch keep_both and shift_next_free clash resolutions', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      const keepRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_chem',
+              action: 'add',
+              badge: 'New',
+              title: 'Chemistry notes',
+              priority: 'medium',
+              effortMinutes: 60,
+              scheduledFor: '2026-12-02T12:30:00.000Z',
+              resolution: 'keep_both',
+              subtasks: [],
+              dependencyIds: []
+            },
+            {
+              id: 'chg_bio',
+              action: 'add',
+              badge: 'New',
+              title: 'Biology notes',
+              priority: 'medium',
+              effortMinutes: 60,
+              scheduledFor: '2026-12-02T12:30:00.000Z',
+              resolution: 'keep_both',
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      expect(keepRes.status).toBe(200);
+      const kept = (await keepRes.json()) as { conflictsKept?: number; appliedCount: number };
+      expect(kept.appliedCount).toBe(2);
+      expect(kept.conflictsKept).toBe(2);
+
+      const freeSlot = '2026-12-03T14:30:00.000Z';
+      const staleRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_stale',
+              action: 'add',
+              badge: 'New',
+              title: 'Taken slot task',
+              priority: 'medium',
+              effortMinutes: 60,
+              scheduledFor: freeSlot,
+              resolution: 'shift_next_free',
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      // First approve lands the slot; second approve of the same slot should 409.
+      expect(staleRes.status).toBe(200);
+
+      const clashRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_taken',
+              action: 'add',
+              badge: 'New',
+              title: 'Wants same slot',
+              priority: 'medium',
+              effortMinutes: 60,
+              scheduledFor: freeSlot,
+              resolution: 'shift_next_free',
+              suggestedStart: freeSlot,
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      expect(clashRes.status).toBe(409);
+      const clashBody = (await clashRes.json()) as {
+        error: string;
+        changeId?: string;
+        suggestedStart?: string | null;
+      };
+      expect(clashBody.error).toBe('That free slot was just taken.');
+      expect(clashBody.changeId).toBe('chg_taken');
+      expect(clashBody.suggestedStart).toBeTruthy();
+      expect(clashBody.suggestedStart).not.toBe(freeSlot);
+
+      const okSlot = clashBody.suggestedStart!;
+      const okRes = await fetch(`${base}/api/tasks/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          changes: [
+            {
+              id: 'chg_ok',
+              action: 'add',
+              badge: 'New',
+              title: 'Moved free slot',
+              priority: 'medium',
+              effortMinutes: 60,
+              scheduledFor: okSlot,
+              resolution: 'shift_next_free',
+              subtasks: [],
+              dependencyIds: []
+            }
+          ]
+        })
+      });
+      expect(okRes.status).toBe(200);
+      const okBody = (await okRes.json()) as {
+        applied: Array<{ scheduledFor: string | null }>;
+      };
+      expect(okBody.applied[0]?.scheduledFor).toBe(okSlot);
+    } finally {
+      server.close();
+    }
+  });
+
   it('approving a complete card reduces totalTasks and totalMinutes', async () => {
     const taskRepo = new InMemoryTaskRepository();
     const providerStore = new InMemoryProviderStore();

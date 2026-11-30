@@ -220,6 +220,27 @@ export function createVoiceRouter(
         return;
       }
 
+      const fresh = annotateConflicts(parsed.data.changes, existingTasks, new Date());
+      for (const ch of parsed.data.changes) {
+        if (ch.resolution !== 'shift_next_free') continue;
+        const annotated = fresh.changes.find((item) => item.id === ch.id);
+        const stillClash = (annotated?.conflicts?.length ?? 0) > 0;
+        if (stillClash) {
+          res.status(409).json({
+            error: 'That free slot was just taken.',
+            changeId: ch.id,
+            suggestedStart: annotated?.suggestedStart ?? null
+          });
+          return;
+        }
+      }
+
+      const conflictsKept = parsed.data.changes.filter(
+        (ch) =>
+          (ch.resolution === 'keep_both' || ch.resolution == null) &&
+          (fresh.changes.find((item) => item.id === ch.id)?.conflicts?.length ?? 0) > 0
+      ).length;
+
       const snapshotSummary = `${parsed.data.changes.length} task change${parsed.data.changes.length === 1 ? '' : 's'}`;
       const undo = await extrasStore.createUndoSnapshot(snapshotSummary, existingTasks);
 
@@ -327,7 +348,14 @@ export function createVoiceRouter(
       });
 
       const summary = await taskRepo.getSummary();
-      res.json({ ok: true, appliedCount, undoId: undo.id, summary, applied });
+      res.json({
+        ok: true,
+        appliedCount,
+        undoId: undo.id,
+        summary,
+        applied,
+        conflictsKept
+      });
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }

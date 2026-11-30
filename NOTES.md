@@ -10,3 +10,9 @@
 - `pnpm install --frozen-lockfile`, `prisma generate`, `pnpm build`, `pnpm typecheck`, and `pnpm test` all passed (Phase 1: shared 38, server 7, client 4).
 - Docker Desktop installed via winget (`Docker.DockerDesktop` 4.100.1).
 - After the `.dockerignore` fix: `docker compose up --build -d` → app **healthy** within ~20 s; `HOME_OK`; `/api/health` `{"status":"ok",...}`; `KEYLESS_OK`; no `.env`.
+
+## Gate results (Phase 3)
+
+- `pnpm build`, `pnpm typecheck`, and `pnpm test` passed (shared 59, server 12, client 4).
+- Collision API: `annotateConflicts` on understand, `POST /api/schedule/check`, batch `keep_both` / `shift_next_free` (409 when stale) / `conflictsKept`.
+- Review UI: clash status, Keep both / Move to / Pick another time; Home clash link; Tasks Clash chip.

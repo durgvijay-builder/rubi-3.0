@@ -339,7 +339,8 @@ export function annotateConflicts(
       ...change,
       conflicts,
       suggestedStart: slotMs != null ? msToIso(slotMs) : null,
-      resolution: undefined
+      // Preserve keep_both across re-checks; other resolutions are client-driven.
+      resolution: change.resolution === 'keep_both' ? ('keep_both' as const) : undefined
     };
   });
 
@@ -347,6 +348,14 @@ export function annotateConflicts(
 }
 
 export function findExistingOverlaps(tasks: TaskDto[], now: Date = new Date()): number {
+  return findExistingClashPartners(tasks, now).size;
+}
+
+/** Map of todo task id → title of the first overlapping peer in the next 7 days. */
+export function findExistingClashPartners(
+  tasks: TaskDto[],
+  now: Date = new Date()
+): Map<string, string> {
   const nowMs = now.getTime();
   const limit = nowMs + MAX_SEARCH_DAYS * 24 * 60 * 60_000;
   const intervals = tasks
@@ -354,14 +363,17 @@ export function findExistingOverlaps(tasks: TaskDto[], now: Date = new Date()): 
     .map((t) => toInterval(t, t.id))
     .filter((iv): iv is Interval => iv != null && iv.end > nowMs && iv.start < limit);
 
-  let count = 0;
+  const partners = new Map<string, string>();
   for (let i = 0; i < intervals.length; i++) {
+    const a = intervals[i];
     for (let j = 0; j < intervals.length; j++) {
-      if (i !== j && halfOpenOverlap(intervals[i], intervals[j])) {
-        count += 1;
+      if (i === j) continue;
+      const b = intervals[j];
+      if (halfOpenOverlap(a, b)) {
+        partners.set(a.taskId ?? a.key, b.title);
         break;
       }
     }
   }
-  return count;
+  return partners;
 }

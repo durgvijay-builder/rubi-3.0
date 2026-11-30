@@ -14,6 +14,7 @@ import {
 import { type AppRoute } from '../hooks/useRoute';
 import {
   approveBatch,
+  checkSchedule,
   dismissReminder,
   fetchDashboardSummary,
   fetchModels,
@@ -49,6 +50,41 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
   const [pendingUndo, setPendingUndo] = useState<{ id: string; count: number } | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  const [reviewConflictCount, setReviewConflictCount] = useState(0);
+  const [reviewStatusMessage, setReviewStatusMessage] = useState('');
+  const scheduleCheckTimer = React.useRef<number | null>(null);
+
+  const refreshScheduleCheck = useCallback((nextChanges: ProposedChange[]) => {
+    if (scheduleCheckTimer.current != null) {
+      window.clearTimeout(scheduleCheckTimer.current);
+    }
+    scheduleCheckTimer.current = window.setTimeout(() => {
+      void checkSchedule(nextChanges)
+        .then((res) => {
+          // Preserve keep_both resolutions the server annotation may clear for other cases.
+          const merged = res.changes.map((change) => {
+            const prior = nextChanges.find((c) => c.id === change.id);
+            if (prior?.resolution === 'keep_both') {
+              return { ...change, resolution: 'keep_both' as const };
+            }
+            if (prior?.resolution === 'custom' || prior?.resolution === 'shift_next_free') {
+              return { ...change, resolution: prior.resolution };
+            }
+            return change;
+          });
+          setReviewChanges(merged);
+          setReviewCycleCheck(res.cycleCheck);
+          const open = merged.filter(
+            (change) => (change.conflicts?.length ?? 0) > 0 && change.resolution !== 'keep_both'
+          ).length;
+          setReviewConflictCount(open);
+          setReviewStatusMessage(
+            open === 0 ? 'No clashes left.' : `${open} time clash${open === 1 ? '' : 'es'}.`
+          );
+        })
+        .catch((err) => toast.error((err as Error).message));
+    }, 250);
+  }, []);
 
   useEffect(() => {
     if (!pendingUndo) return;
@@ -152,6 +188,12 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
         setReviewEngine(res.engineUsed);
         setReviewChanges(res.changes);
         setReviewCycleCheck(res.cycleCheck);
+        setReviewConflictCount(res.summary.conflictCount ?? 0);
+        setReviewStatusMessage(
+          (res.summary.conflictCount ?? 0) > 0
+            ? `${res.summary.conflictCount} time clash${res.summary.conflictCount === 1 ? '' : 'es'}.`
+            : ''
+        );
       } catch (err) {
         const msg = (err as Error).message;
         if (msg === MISSING_KEY_MESSAGE) {
@@ -479,21 +521,74 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
           changes={reviewChanges}
           cycleCheck={reviewCycleCheck}
           approving={approving}
+          conflictCount={reviewConflictCount}
+          statusMessage={reviewStatusMessage}
           onUpdateChange={(id, patch) =>
-            setReviewChanges((prev) =>
-              prev ? prev.map((c) => (c.id === id ? { ...c, ...patch } : c)) : null
-            )
+            setReviewChanges((prev) => {
+              if (!prev) return null;
+              const next = prev.map((c) => (c.id === id ? { ...c, ...patch } : c));
+              refreshScheduleCheck(next);
+              return next;
+            })
           }
           onRejectChange={(id) =>
             setReviewChanges((prev) => {
               if (!prev) return null;
               const next = prev.filter((c) => c.id !== id);
-              return next.length === 0 ? null : next;
+              if (next.length === 0) {
+                setReviewConflictCount(0);
+                setReviewStatusMessage('');
+                return null;
+              }
+              refreshScheduleCheck(next);
+              return next;
             })
           }
           onApproveSingle={(change) => void handleApproveChanges([change])}
           onApproveAll={() => void handleApproveChanges(reviewChanges)}
-          onDiscardAll={() => setReviewChanges(null)}
+          onDiscardAll={() => {
+            setReviewChanges(null);
+            setReviewConflictCount(0);
+            setReviewStatusMessage('');
+          }}
+          onResolveConflict={(id, resolution, patch) => {
+            setReviewChanges((prev) => {
+              if (!prev) return null;
+              const target = prev.find((c) => c.id === id);
+              const next = prev.map((c) =>
+                c.id === id
+                  ? {
+                      ...c,
+                      ...patch,
+                      resolution,
+                      conflicts: resolution === 'keep_both' ? c.conflicts : undefined
+                    }
+                  : c
+              );
+              if (resolution === 'shift_next_free') {
+                refreshScheduleCheck(next);
+                const when = patch?.scheduledFor
+                  ? new Date(patch.scheduledFor).toLocaleString('en-IN', {
+                      hour: 'numeric',
+                      minute: '2-digit'
+                    })
+                  : '';
+                setReviewStatusMessage(
+                  `${target?.title ?? 'Task'}${when ? ` moved to ${when}` : ' moved'}. Checking clashes…`
+                );
+              } else if (resolution === 'keep_both') {
+                const open = next.filter(
+                  (change) =>
+                    (change.conflicts?.length ?? 0) > 0 && change.resolution !== 'keep_both'
+                ).length;
+                setReviewConflictCount(open);
+                setReviewStatusMessage(
+                  open === 0 ? 'No clashes left.' : `${open} time clash${open === 1 ? '' : 'es'}.`
+                );
+              }
+              return next;
+            });
+          }}
         />
       )}
 
@@ -530,6 +625,18 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
           <p className="text-token-xs text-muted">Timezone</p>
           <p className="text-token-sm font-medium text-ink pt-2">Asia/Kolkata</p>
         </div>
+        {(summary?.conflictCount ?? 0) > 0 && (
+          <p className="sm:col-span-4 text-token-sm text-muted">
+            <button
+              type="button"
+              className="text-accent hover:text-accent-strong underline-offset-2 hover:underline"
+              onClick={() => onNavigate('tasks')}
+            >
+              {summary?.conflictCount} task{(summary?.conflictCount ?? 0) === 1 ? '' : 's'} clash in
+              the next 7 days
+            </button>
+          </p>
+        )}
       </section>
 
       {/* Main Content Split */}

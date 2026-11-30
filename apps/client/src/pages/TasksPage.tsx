@@ -4,6 +4,7 @@ import { Bell, Check, Clock, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   countOpenWithoutEstimate,
+  findExistingClashPartners,
   formatDurationMinutes,
   sumOpenEffort,
   type CreateTaskInput,
@@ -234,6 +235,7 @@ export function TasksPage(): React.JSX.Element {
   };
 
   const activeTodo = tasks.filter((t) => t.status === 'todo');
+  const clashPartners = findExistingClashPartners(activeTodo);
 
   return (
     <div className="space-y-6 flex-1 flex flex-col">
@@ -397,6 +399,14 @@ export function TasksPage(): React.JSX.Element {
                         {formatDurationMinutes(task.effortMinutes)}
                       </span>
                       {task.deadline && <span>{formatDeadline(task.deadline)}</span>}
+                      {clashPartners.has(task.id) && (
+                        <span
+                          className="text-warning border border-warning/30 bg-surface-muted px-1.5 py-0.5 rounded-token-sm"
+                          aria-label={`Time clash with ${clashPartners.get(task.id)}`}
+                        >
+                          Clash
+                        </span>
+                      )}
                       {task.reminders.some((r) => !r.dismissed) && (
                         <span className="inline-flex items-center gap-1 text-accent">
                           <Bell className="w-3.5 h-3.5" aria-hidden={true} />

@@ -14,11 +14,19 @@ interface ReviewPanelProps {
   changes: ProposedChange[];
   cycleCheck: CycleCheckResult;
   approving: boolean;
+  conflictCount?: number;
+  statusMessage?: string;
   onUpdateChange: (id: string, patch: Partial<ProposedChange>) => void;
   onRejectChange: (id: string) => void;
   onApproveSingle: (change: ProposedChange) => void;
   onApproveAll: () => void;
   onDiscardAll: () => void;
+  onResolveConflict?: (
+    id: string,
+    resolution: NonNullable<ProposedChange['resolution']>,
+    patch?: Partial<ProposedChange>
+  ) => void;
+  onPickCustomTime?: (id: string) => void;
 }
 
 function badgeClass(badge: ProposedChange['badge']): string {
@@ -92,23 +100,51 @@ function formatIso(iso: string | null | undefined): string {
   });
 }
 
+function formatMoveTo(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('en-IN', {
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
+function timeSlotFromIso(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return 'Morning';
+  const istMin = ((ms / 60_000 + 330) % 1440 + 1440) % 1440;
+  const hour = Math.floor(istMin / 60);
+  if (hour < 12) return 'Morning';
+  if (hour < 17) return 'Afternoon';
+  if (hour < 20) return 'Evening';
+  return 'Night';
+}
+
 export function ReviewPanel({
   cleanedTranscript,
   engineUsed,
   changes,
   cycleCheck,
   approving,
+  conflictCount = 0,
+  statusMessage = '',
   onUpdateChange,
   onRejectChange,
   onApproveSingle,
   onApproveAll,
-  onDiscardAll
+  onDiscardAll,
+  onResolveConflict,
+  onPickCustomTime
 }: ReviewPanelProps): React.JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [subtaskDraft, setSubtaskDraft] = useState('');
   const needsChoiceCount = changes.filter((change) => change.needsChoice).length;
   const approveBlocked = approving || cycleCheck.hasCycle || needsChoiceCount > 0;
+  const openConflicts = changes.filter(
+    (change) => (change.conflicts?.length ?? 0) > 0 && change.resolution !== 'keep_both'
+  ).length;
 
   return (
     <section
@@ -125,7 +161,7 @@ export function ReviewPanel({
           </p>
         </div>
 
-        <div className="flex items-center gap-4 text-token-sm tabular-nums shrink-0">
+        <div className="flex flex-wrap items-center gap-4 text-token-sm tabular-nums shrink-0">
           <span className="text-muted">
             Total tasks: <strong className="text-ink font-medium">{changes.length}</strong>
           </span>
@@ -139,6 +175,14 @@ export function ReviewPanel({
               ) || '0m'}
             </strong>
           </span>
+          <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3">
+            {openConflicts > 0 && (
+              <span className="text-warning">
+                {openConflicts} time clash{openConflicts === 1 ? '' : 'es'}
+              </span>
+            )}
+            {statusMessage ? <span className="text-token-xs text-muted">{statusMessage}</span> : null}
+          </div>
         </div>
       </div>
 
@@ -289,6 +333,69 @@ export function ReviewPanel({
                             </span>
                           </label>
                         ))}
+                      </div>
+                    )}
+                    {(change.conflicts?.length ?? 0) > 0 && change.resolution === 'keep_both' && (
+                      <p className="text-token-xs text-muted">Clash kept</p>
+                    )}
+                    {(change.conflicts?.length ?? 0) > 0 && change.resolution !== 'keep_both' && (
+                      <div className="mt-2 space-y-2">
+                        <div
+                          id={`conflict-${change.id}`}
+                          className="text-token-xs text-warning flex items-start gap-2"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden={true} />
+                          <div className="space-y-1">
+                            {change.conflicts?.map((conflict) => (
+                              <p key={`${conflict.withTitle}-${conflict.withStart}`}>
+                                {conflict.kind === 'dependency_order'
+                                  ? `Starts before '${conflict.withTitle}' ends (it depends on it)`
+                                  : `Clashes with ${conflict.withTitle}, ${formatClock(conflict.withStart)}–${formatClock(conflict.withEnd)} (${conflict.overlapMinutes} min overlap)`}
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            aria-describedby={`conflict-${change.id}`}
+                            className="rubi-btn-secondary h-control-sm px-3 text-token-xs"
+                            onClick={() => onResolveConflict?.(change.id, 'keep_both')}
+                          >
+                            Keep both
+                          </button>
+                          {change.suggestedStart ? (
+                            <button
+                              type="button"
+                              aria-describedby={`conflict-${change.id}`}
+                              className="rubi-btn-secondary h-control-sm px-3 text-token-xs"
+                              onClick={() =>
+                                onResolveConflict?.(change.id, 'shift_next_free', {
+                                  scheduledFor: change.suggestedStart,
+                                  timeSlot: timeSlotFromIso(change.suggestedStart!)
+                                })
+                              }
+                            >
+                              Move to {formatMoveTo(change.suggestedStart)}
+                            </button>
+                          ) : (
+                            <span className="text-token-xs text-muted self-center">
+                              No free slot in the next 7 days (8 AM–10 PM)
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            aria-describedby={`conflict-${change.id}`}
+                            className="rubi-btn-secondary h-control-sm px-3 text-token-xs"
+                            onClick={() => {
+                              setEditingId(change.id);
+                              onPickCustomTime?.(change.id);
+                              onUpdateChange(change.id, { resolution: 'custom' });
+                            }}
+                          >
+                            Pick another time
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

@@ -180,6 +180,17 @@ export async function approveBatch(input: {
   });
 }
 
+export async function checkSchedule(changes: ProposedChange[]): Promise<{
+  changes: ProposedChange[];
+  summary: { totalTasks: number; totalMinutes: number; conflictCount?: number };
+  cycleCheck: { hasCycle: boolean; cyclePath: string[] };
+}> {
+  return requestJson('/api/schedule/check', {
+    method: 'POST',
+    body: JSON.stringify({ changes })
+  });
+}
+
 export async function fetchPendingReminders(): Promise<ReminderDto[]> {
   const data = await requestJson<{ reminders: ReminderDto[] }>('/api/reminders?pending=true');
   return data.reminders;

@@ -11,6 +11,7 @@ import { createTasksRouter } from './routes/tasks.js';
 import { createModelsRouter } from './routes/models.js';
 import { getModelLibrary, type ModelLibrary } from './services/modelLibraryService.js';
 import { createVoiceRouter } from './routes/voice.js';
+import { createScheduleRouter } from './routes/schedule.js';
 import { createExtrasRouter } from './routes/extras.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -46,6 +47,7 @@ export function createApp(deps?: AppDependencies): Express {
   app.use('/api', createTasksRouter(taskRepo));
   app.use('/api', createModelsRouter(providerStore, taskRepo, modelLibrary));
   app.use('/api', createVoiceRouter(taskRepo, providerStore, extrasStore));
+  app.use('/api', createScheduleRouter(taskRepo));
   app.use('/api', createExtrasRouter(extrasStore, taskRepo));
 
   // Serve built client in single-port production / Docker mode

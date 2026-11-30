@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 import {
   detectDependencyCycle,
+  findExistingOverlaps,
   type ActivityLogDto,
   type CreateTaskInput,
   type DashboardSummaryDto,
@@ -383,6 +384,7 @@ export class InMemoryTaskRepository implements TaskRepository {
       completedTasks,
       totalMinutes,
       withoutEstimateCount,
+      conflictCount: findExistingOverlaps(todoActive),
       upcomingReminders,
       recentCaptures
     };
@@ -771,6 +773,7 @@ export class PrismaTaskRepository implements TaskRepository {
       completedTasks,
       totalMinutes,
       withoutEstimateCount,
+      conflictCount: findExistingOverlaps(todoActive),
       upcomingReminders,
       recentCaptures
     };
