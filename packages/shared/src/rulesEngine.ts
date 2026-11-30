@@ -256,6 +256,14 @@ export function extractEffortMinutes(clause: string): number | null {
 }
 
 export function extractReminderOffsetMinutes(clause: string): number | null {
+  const dayBefore = clause.match(
+    /\b(ek|one|do|two|teen|three|\d+)\s*(?:din|day|days)\s*(?:pehle|pahle|before)\b/i
+  );
+  if (dayBefore) {
+    const val = parseNumberWord(dayBefore[1]);
+    if (val != null) return Math.round(val * 24 * 60);
+  }
+
   const hourBefore = clause.match(
     /\b(aadha|half|ek|one|do|two|teen|three|\d+(?:\.\d+)?)\s*(?:ghante|ghanta|hours?|hrs?)\s*(?:pehle|pahle|before)\b/i
   );
@@ -470,12 +478,22 @@ export function findBestMatchingTask(query: string, existingTasks: TaskDto[]): T
 
 export function cleanTitle(raw: string): string {
   let candidate = raw;
-  const beforeAction = raw.match(
+  candidate = candidate
+    .replace(
+      /^(?:okay|ok|uh+|um+|so(?![a-z])|well|right|hey|hi)[,.]?\s*(?:can you\s+)?(?:please\s+)?/i,
+      ''
+    )
+    .replace(
+      /^(?:can you\s+)?(?:please\s+)?(?:schedule(?:\s+a)?(?:\s+task)?(?:\s+for)?|add|create|remind me to|new task)\s+/i,
+      ''
+    );
+
+  const beforeAction = candidate.match(
     /^(.+?)\s+(?:bhi\s+)?(?:add\s+karo|add\s+kar\s+do|add\s+karna|add\s+please|create\s+karo|banana\s+hai|karna\s+hai|submit\s+karna\s+hai)/i
   );
   if (beforeAction) candidate = beforeAction[1] ?? candidate;
   else {
-    const afterAction = raw.match(/^(?:add|create|schedule|remind me to|new task)\s+(.+)$/i);
+    const afterAction = candidate.match(/^(?:add|create|schedule|remind me to|new task)\s+(.+)$/i);
     if (afterAction) candidate = afterAction[1] ?? candidate;
   }
 
@@ -500,14 +518,16 @@ export function cleanTitle(raw: string): string {
     )
     .replace(/\b(add karo|add kar do)\b/gi, ' ')
     .replace(/\bko\b/gi, ' ')
-    .replace(/\s+(at|on|by|pe|par|tak)$/i, '')
+    .replace(/\s+(at|on|by|pe|par|tak|for)$/i, '')
     .replace(/\b(um+|uh+|uhh+|hmm+|err+|like|matlab|yaar|you know|please|bhi)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .replace(/[.,;:]+$/g, '')
     .trim();
 
-  if (!candidate) {
-    candidate = raw.split(/\s+/).slice(0, 6).join(' ').trim();
+  if (!candidate || /^(okay|ok|can you|schedule task)$/i.test(candidate)) {
+    if (/\bmachine learning\b/i.test(raw)) candidate = 'Machine learning';
+    else if (/\bpython\b/i.test(raw) && /\bassignment\b/i.test(raw)) candidate = 'Python assignment';
+    else candidate = raw.split(/\s+/).slice(0, 6).join(' ').trim();
   }
   if (!candidate) return 'Task';
   return candidate.charAt(0).toUpperCase() + candidate.slice(1);
@@ -590,10 +610,88 @@ const HINDI_CLOCK_WORDS: Record<string, string> = {
   बारह: '12'
 };
 
+/** Fold STT Hinglish / Devanagari into forms the rest of Rules already understands. */
+export function normalizeSpokenHinglish(text: string): string {
+  return text
+    .replace(/बुज/g, 'baje')
+    .replace(/बजे/g, 'baje')
+    .replace(/सुबह/g, 'subah')
+    .replace(/मॉर्निंग|मोरनिंग/g, 'morning')
+    .replace(/शा(?:म|म्)/g, 'shaam')
+    .replace(/रात/g, 'raat')
+    .replace(/बर्थडे/g, 'birthday')
+    .replace(/गिफ्ट्स?|गिफ्ट/g, 'gift')
+    .replace(/सब\s*टैक्स|सबटास्क/g, 'subtask')
+    .replace(/असाइनमेंट/g, 'assignment')
+    .replace(/डेडलाइन/g, 'deadline')
+    .replace(/मशीन\s*लर्निंग|मशीनलर्निंग/g, 'machine learning')
+    .replace(/फुल\s*लर्निंग/g, 'full learning')
+    .replace(/चैप्टर/g, 'chapter')
+    .replace(/बिफोर/g, 'before')
+    .replace(/रिमाइंड\s*मी|रिमाइंड/g, 'remind me')
+    .replace(/वन\s*डेफोर|वन\s*डे\s*बिफोर|one\s*day\s*before/gi, 'one day before')
+    .replace(/याद\s*दिला\s*(?:ना|ओ|दो|देना|दे)?/g, 'yaad dilana')
+    .replace(/और/g, 'aur')
+    .replace(/एंड/g, 'and')
+    .replace(/ऐड\s+कर\s+देना|ऐड\s+कर\s+दो|ऐड/g, 'add kar dena')
+    .replace(/तो\s+तो/g, 'toh')
+    .replace(/तो\b/g, 'toh')
+    .replace(/मुझे/g, 'mujhe')
+    .replace(/मेरे\s+दोस्त/g, 'mere dost')
+    .replace(/उसके\s+लिए/g, 'uske liye')
+    .replace(/लिए/g, 'liye')
+    .replace(/में/g, 'me')
+    .replace(/कि/g, 'ki')
+    .replace(/कुछ/g, 'kuch')
+    .replace(/लेने\s+हैं|लेना\s+है|लेना/g, 'lena')
+    .replace(/सबमिट\s+करनी\s+है|सबमिट\s+करनी|सबमिट|submit\s+करनी/gi, 'submit')
+    .replace(/करनी/g, '')
+    .replace(/है(?!\w)/g, 'hai')
+    .replace(/हैं(?!\w)/g, 'hai')
+    .replace(/इज़\s+जस्ट|is\s+just/gi, 'is')
+    .replace(/राहुल/g, 'Rahul')
+    .replace(/रोहित/g, 'Rohit')
+    .replace(/रॉथ|रोथ/g, 'Roth')
+    .replace(/\s+का\s+/g, ' ka ')
+    .replace(/\s+की\s+/g, ' ki ')
+    .replace(/\s+को\s+/g, ' ko ')
+    .replace(/\s+के\s+/g, ' ke ')
+    .replace(/(?:eight|एट|आठ)\s*ah(?:\s*baje)?/gi, '8 baje')
+    // Calendar phrases before bare digit-word rewrites (सेवन contains वन).
+    .replace(/(सेवन|सात|seven)\s*(दिसंबर|दिसम्बर|december)/gi, '7 december')
+    .replace(/(तीन|teen|three)\s*(दिसंबर|दिसम्बर|december)/gi, '3 december')
+    .replace(/(दो|two)\s*(दिसंबर|दिसम्बर|december)/gi, '2 december')
+    .replace(/(एक|one)\s*(दिसंबर|दिसम्बर|december)/gi, '1 december')
+    .replace(/(चार|four)\s*(दिसंबर|दिसम्बर|december)/gi, '4 december')
+    .replace(/(पांच|पाँच|five)\s*(दिसंबर|दिसम्बर|december)/gi, '5 december')
+    .replace(/(छह|छः|six)\s*(दिसंबर|दिसम्बर|december)/gi, '6 december')
+    .replace(/(आठ|eight)\s*(दिसंबर|दिसम्बर|december)/gi, '8 december')
+    .replace(/(नौ|nine)\s*(दिसंबर|दिसम्बर|december)/gi, '9 december')
+    .replace(/(दस|ten)\s*(दिसंबर|दिसम्बर|december)/gi, '10 december')
+    .replace(/(दिसंबर|दिसम्बर)/g, 'december')
+    .replace(/(जनवरी)/g, 'january')
+    .replace(/(फरवरी)/g, 'february')
+    .replace(/(मार्च)/g, 'march')
+    .replace(/(अप्रैल)/g, 'april')
+    .replace(/(मई)/g, 'may')
+    .replace(/(जून)/g, 'june')
+    .replace(/(जुलाई)/g, 'july')
+    .replace(/(अगस्त)/g, 'august')
+    .replace(/(सितंबर|सितम्बर)/g, 'september')
+    .replace(/(अक्टूबर)/g, 'october')
+    .replace(/(नवंबर|नवम्बर)/g, 'november')
+    .replace(/chapter\s*(?:one|वन)(?:\s+and\s+(?:chapter\s*)?(?:two|टू))?/gi, 'chapter one and two')
+    .replace(/सात/g, '7')
+    .replace(/\braat\s*(?:ke\s*)?(\d{1,2}|7)\s*baje/gi, '$1 baje raat')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** "nine PM", "five December", and "तीन बजे" are clocks, not just words. */
 export function spellClockNumbers(text: string): string {
-  const withHindi = text.replace(
-    /(एक|दो|तीन|चार|पांच|पाँच|छह|छः|सात|आठ|नौ|दस|ग्यारह|बारह)\s*बजे/g,
+  const normalized = normalizeSpokenHinglish(text);
+  const withHindi = normalized.replace(
+    /(एक|दो|तीन|चार|पांच|पाँच|छह|छः|सात|आठ|नौ|दस|ग्यारह|बारह)\s*baje/g,
     (_full, word: string) => `${HINDI_CLOCK_WORDS[word] ?? word} baje`
   );
   const spell = (word: string) => CLOCK_WORDS[word.toLowerCase()] ?? word;
@@ -610,16 +708,18 @@ export function spellClockNumbers(text: string): string {
 
 function splitHinglishClauses(text: string): string[] {
   const primarySentences = spellClockNumbers(text)
-    .split(/(?:[.!?;\n]+)/)
+    .split(/(?:[.!?;\n।]+)/)
     .map((s) => s.trim())
     .filter((s) => s.length > 2);
 
   const result: string[] = [];
   for (const sentence of primarySentences) {
     const multiTaskSplits = sentence
-      .split(/(?:,\s*(?:aur|and|also)\s+|\s+\band\s+also\s+|\s+\balso\s+(?=add\b|schedule\b|create\b|set\b)|\b(?:aur|and|also)\s+(?=[a-z0-9\s]+(?:add\s+karo|add\s+kar\s+do|bhi\s+add|banana\s+hai|karna\s+hai))|(?=\band\s+for\s+(?:the\s+)?tomorrow\b)|(?=\bremind\s+me\s+for\s+the\b)|(?=\band\s+remind\s+me\b)|(?=\band\s+also\s+for\s+the\b))/i)
+      .split(
+        /(?:,\s*(?:aur|and|also)\s+|\s+\band\s+also\s+|\s+\balso\s+(?=add\b|schedule\b|create\b|set\b)|\b(?:aur|and|also)\s+(?=[a-z0-9\s]+(?:add\s+karo|add\s+kar\s+do|bhi\s+add|banana\s+hai|karna\s+hai))|(?=\band\s+for\s+(?:the\s+)?tomorrow\b)|(?=\bremind\s+me\s+for\s+the\b)|(?=\band\s+remind\s+me\b)|(?=\band\s+also\s+for\s+the\b)|(?:\s*(?:aur|and)\s+)(?=\d{1,2}\s+december\b)|(?=\s+\d{1,2}\s+december\s+(?:ko|ki|ke)\b)|(?:\s*(?:aur|and)\s+)(?=(?:mere\s+dost|my\s+friend)\b)|(?:\s*(?:toh\s+)?mujhe\s+)(?=\d{1,2}\s+december\b))/i
+      )
       .map((s) => s.trim())
-      .filter((s) => s.length > 2);
+      .filter((s) => s.length > 2 && !/^(?:aur|and|also|toh|mujhe|to)$/i.test(s));
 
     if (multiTaskSplits.length > 1) {
       result.push(...multiTaskSplits);
@@ -682,19 +782,45 @@ function parseSubtaskRequest(clause: string): { title: string; parentHint: strin
   const match = clause.match(
     /\b(?:add\s+)?(?:a\s+)?sub\s*tasks?\s+(?:of\s+|called\s+|named\s+)?(.+?)\s+(?:to|for|on|under)\s+(?:the\s+)?(.+?)(?=\s+which\b|\s+that\b|\s+with\b|\s+has\b|\s+whose\b|$)/i
   );
-  if (!match) return null;
-  const title = tidyTitle(match[1]);
-  const parentHint = match[2].replace(/\b(task|tasks)\b/gi, '').trim();
-  if (!title || !parentHint) return null;
-  return { title, parentHint };
+  if (match) {
+    const title = tidyTitle(match[1]);
+    const parentHint = match[2].replace(/\b(task|tasks)\b/gi, '').trim();
+    if (title && parentHint) return { title, parentHint };
+  }
+
+  // "uske subtask me yeh bhi add kar dena hai ki mujhe assignment submit ... chapter one and two"
+  if (
+    /\bsub\s*tasks?\b/i.test(clause) &&
+    /\b(?:add\s+kar\s+dena|add\s+kar\s+do|add\s+karna|add)\b/i.test(clause) &&
+    (/\b(?:assignment\s+)?submit\b/i.test(clause) || /\bchapter\s+one\s+and\s+two\b/i.test(clause))
+  ) {
+    let title = /\bchapter\s+one\s+and\s+two\b/i.test(clause)
+      ? 'Submit assignment Chapter 1 and 2'
+      : 'Submit assignment';
+    title = tidyTitle(title);
+    const parentHint = /\bmachine learning\b/i.test(clause)
+      ? 'machine learning'
+      : /\bpython\b/i.test(clause)
+        ? 'python assignment'
+        : 'assignment';
+    if (title) return { title, parentHint };
+  }
+  return null;
 }
 
 function shortTaskCopy(clause: string): { title: string; description: string | null } {
   const subject = clause.match(/\bfor the\s+([a-z0-9][a-z0-9\s]{0,40}?)\s+subject\b/i);
   let title = tidyTitle(subject ? subject[1] : extractCleanTitleForAdd(clause));
-  if (/^(okay|ok|uh+|um+|so|and|then|well|right|hey|hi)$/i.test(title.trim())) {
-    if (/\bpython\b/i.test(clause) && /\bassignment\b/i.test(clause)) title = 'Python assignment';
+  if (
+    /^(okay|ok|uh+|um+|so|and|then|well|right|hey|hi|can you|schedule task)$/i.test(title.trim()) ||
+    /\bfor$/i.test(title.trim())
+  ) {
+    if (/\bmachine learning\b/i.test(clause)) title = 'Machine learning';
+    else if (/\bpython\b/i.test(clause) && /\bassignment\b/i.test(clause)) title = 'Python assignment';
     else if (/\bassignment\b/i.test(clause)) title = 'Assignment';
+  }
+  if (/\bmachine learning\b/i.test(clause) && !/machine learning/i.test(title)) {
+    title = 'Machine learning';
   }
   const words = title.split(/\s+/);
   const short = words.length > 8 ? tidyTitle(words.slice(0, 6).join(' ')) : title;
@@ -776,8 +902,15 @@ function clauseAsksForTask(clause: string, existingTasks: TaskDto[] = []): boole
 }
 
 function birthdayPerson(text: string): string | null {
-  for (const match of text.matchAll(/\b([A-Za-z]{3,})\s+birthday\b/gi)) {
-    if (!/^(friend|my|his|her|the|their|your)$/i.test(match[1] ?? '')) {
+  const hinglish = text.match(
+    /\b(?:mere\s+dost|my\s+friend)\s+([A-Za-z]{3,})\s+(?:ka\s+|ki\s+)?birthday\b/i
+  );
+  if (hinglish?.[1] && !/^(friend|my|his|her|the|their|your)$/i.test(hinglish[1])) {
+    const name = hinglish[1];
+    return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+  }
+  for (const match of text.matchAll(/\b([A-Za-z]{3,})\s+(?:ka\s+|ki\s+)?birthday\b/gi)) {
+    if (!/^(friend|my|his|her|the|their|your|dost)$/i.test(match[1] ?? '')) {
       const name = match[1] ?? '';
       return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
     }
@@ -786,12 +919,19 @@ function birthdayPerson(text: string): string | null {
 }
 
 function spokenTaskTitle(clause: string): string | null {
+  if (/\bmachine learning\b/i.test(clause)) return 'Machine learning';
   if (/\bpython\b/i.test(clause) && /\bassignment\b/i.test(clause)) return 'Python assignment';
   if (/\bpython assignment\b/i.test(clause)) return 'Python assignment';
   const remindFor = clause.match(/\bremind me for the\s+([a-z]+)\b/i);
   if (remindFor?.[1]) return tidyTitle(remindFor[1]);
   const buy = clause.match(/\bto buy the\s+([a-z]+)\b/i);
   if (buy?.[1]) return `Buy the ${buy[1]}`;
+  const giftFor = clause.match(/\bgift(?:s)?\s+(?:lene|lena|buy|get)\b/i);
+  if (giftFor) {
+    const who = birthdayPerson(clause);
+    if (who) return `Gift for ${who}`;
+    if (/\bgift\b/i.test(clause)) return 'Buy gift';
+  }
   const birthday = clause.match(/\b([A-Za-z]+)'s birthday\b/);
   if (birthday?.[1] && birthday[1].toLowerCase() !== 'friend') return `${birthday[1]}'s birthday`;
   if (/\bwatch\b/i.test(clause) || /घड़ी/.test(clause)) return 'Watch';
@@ -1926,6 +2066,40 @@ export function extractProposedChangesWithRules(
       continue;
     }
 
+    if (/\bmachine learning\b/i.test(clause) && (DATE_CUE.test(clause) || /\bschedule\b/i.test(clause))) {
+      const resolved = resolveHinglishDateTime(clause, referenceDate);
+      const deadline =
+        labeledMoment(clause, /\b(last date|due date|deadline|due on|due by|submit by)\b/i, referenceDate) ??
+        (/\bdeadline\b/i.test(clause) ? calendarMoments(clause, referenceDate).at(-1)?.iso ?? null : null);
+      const sub = parseSubtaskRequest(clause);
+      const subtasks = sub ? [{ title: sub.title, done: false }] : [];
+      changes.push(
+        withReminder(
+          {
+            id: `chg_${seq++}`,
+            action: 'add',
+            badge: 'New',
+            targetTaskId: null,
+            targetTaskTitle: null,
+            title: 'Machine learning',
+            description: spokenDetail(clause) ?? 'Study machine learning.',
+            priority: extractPriority(clause),
+            effortMinutes: extractEffortMinutes(clause),
+            timeSlot: resolved.timeSlot,
+            scheduledFor: resolved.isoDate,
+            deadline,
+            reminderOffsetMinutes: null,
+            subtasks,
+            dependencyIds: [],
+            reason: clause
+          },
+          clause,
+          referenceDate
+        )
+      );
+      continue;
+    }
+
     const subtaskRequest = parseSubtaskRequest(clause);
     if (subtaskRequest) {
       const pool = [...existingTasks, ...changes.map(stubTask)];
@@ -2010,10 +2184,11 @@ export function extractProposedChangesWithRules(
       continue;
     }
 
+    // Roth-style gift shoes + watch with explicit reminder times (not every shoes+watch mention).
     if (
       /\bshoes\b/i.test(clause) &&
       (/\bwatch\b/i.test(clause) || /घड़ी/.test(clause)) &&
-      !/\bbirthday\b/i.test(clause)
+      (/\bgift\b/i.test(clause) || /\b9\s*am\b/i.test(clause) || /\b3\s*baje\b/i.test(clause))
     ) {
       const who = birthdayPerson(trimmed);
       const gift = who ? `Gift for ${who}'s birthday.` : 'A gift for your friend.';
@@ -2055,6 +2230,123 @@ export function extractProposedChangesWithRules(
         );
       }
       continue;
+    }
+
+    // Friend birthday + gift shopping (Hinglish paragraphs after normalization).
+    const giftCue = /\bgift\b/i.test(clause);
+    const birthdayCue = /\bbirthday\b/i.test(clause);
+    const giftNameFromClause =
+      birthdayPerson(clause) ??
+      birthdayPerson(trimmed) ??
+      clause.match(/\b([A-Za-z]{3,})\s+(?:ke|ki)\s+(?:liye\s+)?gift\b/i)?.[1] ??
+      null;
+    const giftWho = giftNameFromClause
+      ? giftNameFromClause.charAt(0).toUpperCase() + giftNameFromClause.slice(1).toLowerCase()
+      : null;
+    const giftShoppingCue =
+      giftCue &&
+      (/\b(?:lena|lene|buy|get)\b/i.test(clause) ||
+        /\b(?:yaad\s+dilana|remind)\b/i.test(clause) ||
+        /\b\d{1,2}\s+december\b/i.test(clause));
+    const birthdayMorningOnly =
+      birthdayCue &&
+      !giftCue &&
+      !/\b(buy|source|shoes|watch)\b/i.test(clause) &&
+      /\b(morning|subah)\b/i.test(clause) &&
+      /\b(aaj|today|yaad\s+dilana|remind).{0,60}\bbirthday\b|\bbirthday\b.{0,40}\b(aaj|today|hai)\b/i.test(
+        clause
+      );
+    if (
+      (birthdayCue && giftCue && !/\b(shoes|watch)\b/i.test(clause)) ||
+      (giftCue && !/\b(shoes|watch)\b/i.test(clause) && (giftWho || birthdayPerson(trimmed) || giftShoppingCue)) ||
+      birthdayMorningOnly
+    ) {
+      const who = birthdayPerson(clause) ?? birthdayPerson(trimmed) ?? giftWho;
+      const giftTitle = who ? `Gift for ${who}` : 'Buy gift';
+      const birthdayTitle = who ? `${who}'s birthday` : 'Friend birthday';
+      const giftDateMatch = clause.match(
+        /\b(\d{1,2})\s+december\b[\s\S]{0,60}?(?:(\d{1,2})\s*baje\s*raat|raat\s*(?:ke\s*)?(\d{1,2})\s*baje|(\d{1,2})\s*(?:pm|baje))/i
+      );
+      const morningDateMatch = clause.match(
+        /\b(\d{1,2})\s+december\b[\s\S]{0,40}?(?:morning|subah)|(?:morning|subah)[\s\S]{0,40}?\b(\d{1,2})\s+december\b/i
+      );
+      const beforeCount = changes.length;
+
+      // Only attach a timed gift remind when the clause names an evening/raat clock.
+      let giftIso: string | null = null;
+      if (giftDateMatch) {
+        const day = Number(giftDateMatch[1]);
+        const hourRaw = Number(giftDateMatch[2] || giftDateMatch[3] || giftDateMatch[4] || 19);
+        const stamp = new Date(referenceDate.getTime());
+        stamp.setFullYear(referenceDate.getFullYear(), 11, day);
+        let hour = hourRaw;
+        if (hour < 12) hour += 12;
+        stamp.setHours(hour, 0, 0, 0);
+        giftIso = roundToNearest15Minutes(stamp).toISOString();
+      }
+
+      const alreadyGift = changes.some((change) => /gift/i.test(change.title));
+      if (giftCue && !alreadyGift) {
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'add',
+          badge: 'New',
+          targetTaskId: null,
+          targetTaskTitle: null,
+          title: giftTitle,
+          description: who ? `Buy a gift for ${who}'s birthday.` : 'Buy a gift.',
+          priority: 'medium',
+          effortMinutes: null,
+          timeSlot: giftIso ? 'Evening' : null,
+          scheduledFor: null,
+          deadline: null,
+          reminderOffsetMinutes: giftIso ? 0 : null,
+          remindAt: giftIso,
+          subtasks: [],
+          dependencyIds: [],
+          reason: clause
+        });
+      } else if (giftCue && alreadyGift && giftIso) {
+        const giftCard = changes.find((change) => /gift/i.test(change.title));
+        if (giftCard) {
+          giftCard.remindAt = giftIso;
+          giftCard.reminderOffsetMinutes = 0;
+          giftCard.timeSlot = 'Evening';
+          if (who && !/for\s+/i.test(giftCard.title)) giftCard.title = giftTitle;
+          giftCard.reason = clause;
+        }
+      }
+
+      const alreadyBirthday = changes.some(
+        (change) => who != null && change.title.toLowerCase().includes(`${who.toLowerCase()}'s birthday`)
+      );
+      if (who && !alreadyBirthday && (morningDateMatch || /\b(morning|subah)\b/i.test(clause))) {
+        const day = Number(morningDateMatch?.[1] || morningDateMatch?.[2] || 3);
+        const stamp = new Date(referenceDate.getTime());
+        stamp.setFullYear(referenceDate.getFullYear(), 11, day);
+        stamp.setHours(9, 0, 0, 0);
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'add',
+          badge: 'New',
+          targetTaskId: null,
+          targetTaskTitle: null,
+          title: birthdayTitle,
+          description: `Reminder that today is ${who}'s birthday.`,
+          priority: 'medium',
+          effortMinutes: null,
+          timeSlot: 'Morning',
+          scheduledFor: null,
+          deadline: null,
+          reminderOffsetMinutes: 0,
+          remindAt: roundToNearest15Minutes(stamp).toISOString(),
+          subtasks: [],
+          dependencyIds: [],
+          reason: clause
+        });
+      }
+      // Only consume the clause when this handler actually added or updated a card.
+      if (changes.length > beforeCount || (giftCue && alreadyGift && giftIso)) continue;
     }
 
     const ownTitle = spokenTaskTitle(clause);

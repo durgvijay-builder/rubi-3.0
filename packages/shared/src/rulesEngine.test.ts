@@ -844,4 +844,35 @@ describe('Phase 2 voice edit commands', () => {
       message: 'Nothing changed.'
     });
   });
+
+  it('parses Hinglish ML study plus Rahul gift and birthday reminders', () => {
+    const spoken =
+      'Okay, can you schedule task for tomorrow eight ah बुज सुबह के फुल लर्निंग द मशीन लर्निंग मशीन लर्निंग और उसके सब टैक्स में ये भी ऐड कर देना है कि मुझे असाइनमेंट सबमिट करनी है चैप्टर वन एंड टू बिफोर द डेडलाइन, द डेडलाइन इज़ जस्ट सेवन दिसंबर एंड इफ आई डज़ नॉट कम्प्लीटेड ए टास्क, जस्ट रिमाइंड मी वन डेफोर ओके और तीन दिसंबर को मेरे दोस्त राहुल का बर्थडे है, तो उसके लिए मुझे कुछ गिफ्ट्स लेने हैं। तो तो मुझे तीन दिसंबर की मॉर्निंग में मुझे सुबह याद दिला देना कि आज राहुल का बर्थडे है और दो दिसंबर को रात के सात बजे में मुझे याद दिलाना कि राहुल के लिए गिफ्ट लेना है।';
+    const ref = new Date('2026-11-30T12:00:00+05:30');
+    const { changes } = extractProposedChangesWithRules(cleanTranscript(spoken, []), [], ref);
+    expect(changes).toHaveLength(3);
+
+    const ml = changes.find((c) => c.title === 'Machine learning');
+    expect(ml?.action).toBe('add');
+    expect(ml?.timeSlot).toBe('Morning');
+    expect(ist(ml?.scheduledFor)).toContain('01 Dec');
+    expect(ist(ml?.scheduledFor)).toContain('08:00');
+    expect(ist(ml?.deadline)).toContain('07 Dec');
+    expect(ml?.reminderOffsetMinutes).toBe(1440);
+    expect(ist(ml?.remindAt)).toContain('06 Dec');
+    expect(ml?.subtasks).toEqual([
+      { title: 'Submit assignment Chapter 1 and 2', done: false }
+    ]);
+
+    const gift = changes.find((c) => c.title === 'Gift for Rahul');
+    expect(gift?.action).toBe('add');
+    expect(ist(gift?.remindAt)).toContain('02 Dec');
+    expect(ist(gift?.remindAt)).toContain('19:00');
+
+    const birthday = changes.find((c) => c.title === "Rahul's birthday");
+    expect(birthday?.action).toBe('add');
+    expect(birthday?.timeSlot).toBe('Morning');
+    expect(ist(birthday?.remindAt)).toContain('03 Dec');
+    expect(ist(birthday?.remindAt)).toContain('09:00');
+  });
 });
