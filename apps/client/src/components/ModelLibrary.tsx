@@ -80,8 +80,18 @@ function ModelCard({
           <span className="text-token-xs text-muted">{model.quant}</span>
           {model.streaming && <span className="text-token-xs text-success">Streaming</span>}
           {model.recommended && <span className="text-token-xs text-accent">Recommended</span>}
+          {model.tags?.map((tag) => (
+            <span
+              key={tag}
+              className="text-token-xs text-ink border border-hairline rounded-token-pill px-2 py-0.5"
+              aria-label={tag === 'Hindi/Hinglish' ? 'Supports Hindi and Hinglish' : tag}
+            >
+              {tag}
+            </span>
+          ))}
         </div>
         <p className="text-token-xs text-muted max-w-xl">{model.description}</p>
+        {model.license && <p className="text-token-xs text-muted">{model.license}</p>}
         <div className="flex items-center gap-3 flex-wrap">
           <LanguageList model={model} />
           {model.translate && <span className="text-token-xs text-muted">Translate to English</span>}
@@ -307,6 +317,19 @@ export function ModelLibrary({ job, onOverview }: ModelLibraryProps): React.JSX.
               browse.map(renderRow)
             )}
           </div>
+        </div>
+      )}
+
+      {job === 'llm' && models.some((model) => model.license) && (
+        <div className="space-y-1 pt-2">
+          <p className="text-token-xs text-muted">Licenses</p>
+          {models
+            .filter((model) => model.license)
+            .map((model) => (
+              <p key={model.id} className="text-token-xs text-muted">
+                {model.license}
+              </p>
+            ))}
         </div>
       )}
     </div>

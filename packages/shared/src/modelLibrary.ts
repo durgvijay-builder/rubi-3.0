@@ -24,6 +24,12 @@ export interface LibraryModel {
   recommendedRank: number | null;
   streaming: boolean;
   translate: boolean;
+  /** Short labels such as Hindi/Hinglish. */
+  tags?: string[];
+  /** License line shown with the model. */
+  license?: string;
+  /** Ollama context length written into the Modelfile. */
+  numCtx?: number;
 }
 
 export interface LibraryModelView extends LibraryModel {
@@ -55,7 +61,79 @@ const DECISION_LANGUAGES = [
   'nl'
 ];
 
+const LLAMA_31_LANGUAGES = ['en', 'de', 'fr', 'it', 'pt', 'hi', 'es', 'th'];
+
 const DECISION_MODELS: LibraryModel[] = [
+  {
+    id: 'qwen2-5-7b-instruct',
+    job: 'llm',
+    name: 'Qwen 2.5 7B Instruct (Hindi/Hinglish)',
+    description:
+      'Local instruct model for Hindi and Hinglish task understanding. Q4_K_M fits a 6 GB GPU with a 4096 context.',
+    languages: DECISION_LANGUAGES,
+    languageCount: DECISION_LANGUAGES.length,
+    accuracy: 86,
+    speed: 58,
+    sizeBytes: 4_683_074_240,
+    filename: 'Qwen2.5-7B-Instruct-Q4_K_M.gguf',
+    quant: 'Q4_K_M',
+    downloadUrl:
+      'https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf',
+    sha256: '8a45e4e923f03f4106bcc375cb83fc383c2c570529acb2085c6468df10b50ad5',
+    recommended: true,
+    recommendedRank: 1,
+    streaming: false,
+    translate: false,
+    tags: ['Hindi/Hinglish'],
+    license: 'Qwen2.5 by Alibaba Cloud (Apache-2.0)',
+    numCtx: 4096
+  },
+  {
+    id: 'llama3-1-8b-instruct',
+    job: 'llm',
+    name: 'Llama 3.1 8B Instruct (Hindi/Hinglish)',
+    description: 'Larger Hindi-capable instruct model. Fits a 6 GB GPU with a 4096 context or partial CPU offload.',
+    languages: LLAMA_31_LANGUAGES,
+    languageCount: LLAMA_31_LANGUAGES.length,
+    accuracy: 84,
+    speed: 52,
+    sizeBytes: 4_920_739_232,
+    filename: 'Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf',
+    quant: 'Q4_K_M',
+    downloadUrl:
+      'https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf',
+    sha256: '854506123b68372492b8a99bb3a999594672b394791cf1153f8da5ffb5f1c59a',
+    recommended: false,
+    recommendedRank: 7,
+    streaming: false,
+    translate: false,
+    tags: ['Hindi/Hinglish'],
+    license: 'Built with Llama',
+    numCtx: 4096
+  },
+  {
+    id: 'gemma-3-4b-it',
+    job: 'llm',
+    name: 'Gemma 3 4B (light, multilingual)',
+    description: 'Smaller multilingual instruct model for Hindi and Hinglish when the 7B model is too heavy.',
+    languages: DECISION_LANGUAGES,
+    languageCount: DECISION_LANGUAGES.length,
+    accuracy: 76,
+    speed: 74,
+    sizeBytes: 2_489_757_856,
+    filename: 'gemma-3-4b-it-Q4_K_M.gguf',
+    quant: 'Q4_K_M',
+    downloadUrl:
+      'https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf',
+    sha256: '708878072fd6ad447564132426948a5d97e8cdb7105b081f68330d7e51ab3a93',
+    recommended: false,
+    recommendedRank: 8,
+    streaming: false,
+    translate: false,
+    tags: ['Hindi/Hinglish'],
+    license: 'Gemma is provided under the Gemma Terms of Use',
+    numCtx: 4096
+  },
   {
     id: 'speakoflow-mini',
     job: 'llm',
@@ -73,7 +151,7 @@ const DECISION_MODELS: LibraryModel[] = [
       'https://huggingface.co/SpeakoFlow/speakoflow-mini/resolve/main/SpeakoFlow-Mini-0.8B-Q8_0.gguf',
     sha256: '696769bb6911f51bc231b112926e934cf7bfc760e6cdfa24212907bc5ad41fc9',
     recommended: true,
-    recommendedRank: 1,
+    recommendedRank: 2,
     streaming: false,
     translate: false
   },
@@ -92,7 +170,7 @@ const DECISION_MODELS: LibraryModel[] = [
     downloadUrl:
       'https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf',
     recommended: true,
-    recommendedRank: 2,
+    recommendedRank: 3,
     streaming: false,
     translate: false
   },
@@ -111,7 +189,7 @@ const DECISION_MODELS: LibraryModel[] = [
     downloadUrl:
       'https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-gguf/resolve/main/gemma-4-E2B_q4_0-it.gguf',
     recommended: true,
-    recommendedRank: 3,
+    recommendedRank: 4,
     streaming: false,
     translate: false
   },
@@ -130,7 +208,7 @@ const DECISION_MODELS: LibraryModel[] = [
     downloadUrl:
       'https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/main/gemma-4-E4B_q4_0-it.gguf',
     recommended: false,
-    recommendedRank: 4,
+    recommendedRank: 5,
     streaming: false,
     translate: false
   },
@@ -149,7 +227,7 @@ const DECISION_MODELS: LibraryModel[] = [
     downloadUrl:
       'https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/main/Qwen_Qwen3.5-2B-Q4_K_M.gguf',
     recommended: false,
-    recommendedRank: 5,
+    recommendedRank: 6,
     streaming: false,
     translate: false
   }

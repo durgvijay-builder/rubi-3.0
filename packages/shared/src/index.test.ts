@@ -3,6 +3,7 @@ import {
   detectDependencyCycle,
   libraryModelsFor,
   MISSING_KEY_MESSAGE,
+  PROVIDER_CATALOG,
   recommendedLibraryModels,
   resolveHinglishDateTime,
   roundToNearest15Minutes,
@@ -47,12 +48,33 @@ describe('@rubi/shared ported domain logic', () => {
       'Nemotron Streaming 3.5',
       'Canary 180M Flash'
     ]);
+    // Qwen 2.5 7B is the Hindi/Hinglish pick, so the previous ranks move down by one.
     expect(recommendedLibraryModels(libraryModelsFor('llm'), 3).map((model) => model.id)).toEqual([
+      'qwen2-5-7b-instruct',
       'speakoflow-mini',
-      'gemma-3-1b',
-      'gemma-4-e2b'
+      'gemma-3-1b'
     ]);
     expect(libraryModelsFor('stt').length).toBeGreaterThan(20);
+  });
+
+  it('lists Hindi decision models and keeps Llama selectable on Groq', () => {
+    const decision = libraryModelsFor('llm');
+    for (const id of ['qwen2-5-7b-instruct', 'llama3-1-8b-instruct', 'gemma-3-4b-it']) {
+      const model = decision.find((entry) => entry.id === id);
+      expect(model?.tags).toContain('Hindi/Hinglish');
+      expect(model?.downloadUrl.startsWith('https://')).toBe(true);
+      expect(model?.sizeBytes ?? 0).toBeGreaterThan(0);
+      expect(model?.languages).toEqual(expect.arrayContaining(['hi', 'en']));
+    }
+    expect(decision.some((entry) => /qwen2\.5-3b/i.test(entry.filename))).toBe(false);
+    expect(decision.find((entry) => entry.id === 'speakoflow-mini')?.recommendedRank).toBe(2);
+
+    const groq = PROVIDER_CATALOG.find((entry) => entry.job === 'llm' && entry.id === 'groq');
+    expect(groq?.defaultModel).toBe('openai/gpt-oss-120b');
+    expect(groq?.models).toContain('llama-3.3-70b-versatile');
+    expect(groq?.note).toMatch(/Hindi/);
+    const gemini = PROVIDER_CATALOG.find((entry) => entry.job === 'llm' && entry.id === 'gemini');
+    expect(gemini?.note).toMatch(/Hindi/);
   });
 
   it('detects dependency cycles cleanly', () => {

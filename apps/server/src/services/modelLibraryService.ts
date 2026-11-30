@@ -248,8 +248,12 @@ export class ModelLibrary {
     if ((await runCommand(binary, ['show', name])) === 0) return;
     const modelfile = path.join(this.dir, `${model.id}.Modelfile`);
     const fromPath = filePath.replace(/\\/g, '/');
+    const lines = [`FROM "${fromPath}"`];
+    if (model.numCtx && model.numCtx > 0) {
+      lines.push(`PARAMETER num_ctx ${model.numCtx}`);
+    }
     await fs.mkdir(this.dir, { recursive: true });
-    await fs.writeFile(modelfile, `FROM "${fromPath}"\n`);
+    await fs.writeFile(modelfile, `${lines.join('\n')}\n`);
     await runCommand(binary, ['create', name, '-f', modelfile]);
   }
 

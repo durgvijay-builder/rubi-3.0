@@ -244,6 +244,18 @@ export function ModelsPage(): React.JSX.Element {
                           {provider.catalog.name}
                         </p>
                         <p className="text-token-xs text-muted truncate">{provider.model}</p>
+                        {provider.catalog.note && (
+                          <p
+                            className="text-token-xs text-muted mt-1"
+                            aria-label={
+                              provider.catalog.note.includes('Hindi')
+                                ? 'Supports Hindi and Hinglish'
+                                : undefined
+                            }
+                          >
+                            {provider.catalog.note}
+                          </p>
+                        )}
                       </div>
                     </div>
                   </button>
@@ -306,9 +318,15 @@ export function ModelsPage(): React.JSX.Element {
                           {provider.status}
                         </span>
                       </div>
-                      <p className="text-token-xs text-muted">
-                        {provider.catalog.note || provider.catalog.runtimeLabel || provider.model}
-                      </p>
+                      {provider.catalog.runtimeLabel && (
+                        <p className="text-token-xs text-muted">{provider.catalog.runtimeLabel}</p>
+                      )}
+                      {provider.catalog.note && (
+                        <p className="text-token-xs text-muted">{provider.catalog.note}</p>
+                      )}
+                      {!provider.catalog.runtimeLabel && !provider.catalog.note && (
+                        <p className="text-token-xs text-muted">{provider.model}</p>
+                      )}
                       {provider.catalog.supportsCustomUrl && provider.baseUrl && (
                         <p className="text-token-xs text-muted truncate">
                           {provider.baseUrl} ({provider.model})

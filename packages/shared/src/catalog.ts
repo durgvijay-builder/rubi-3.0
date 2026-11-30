@@ -188,7 +188,8 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     defaultModel: 'gemini-2.5-flash',
     models: ['gemini-2.5-flash', 'gemini-2.0-flash'],
     getKeyUrl: 'https://aistudio.google.com/apikey',
-    envKeyName: 'GEMINI_API_KEY'
+    envKeyName: 'GEMINI_API_KEY',
+    note: 'Supports Hindi and Hinglish.'
   },
   {
     id: 'openai',
@@ -211,10 +212,11 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     monogram: 'Q',
     requiresKey: true,
     defaultBaseUrl: 'https://api.groq.com/openai/v1',
-    defaultModel: 'llama-3.3-70b-versatile',
-    models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+    defaultModel: 'openai/gpt-oss-120b',
+    models: ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
     getKeyUrl: 'https://console.groq.com/keys',
-    envKeyName: 'GROQ_API_KEY'
+    envKeyName: 'GROQ_API_KEY',
+    note: 'Supports Hindi and Hinglish.'
   },
   {
     id: 'anthropic',
@@ -278,8 +280,9 @@ export const PROVIDER_CATALOG: ProviderCatalogEntry[] = [
     supportsCustomUrl: true,
     defaultBaseUrl: 'http://localhost:11434/v1/chat/completions',
     defaultModel: 'llama3.2',
-    models: ['llama3.2', 'qwen2.5:7b', 'mistral'],
-    runtimeLabel: 'OpenAI-compatible server (LOCAL_LLM_URL)'
+    models: ['llama3.2', 'qwen2.5:7b', 'llama3.1:8b', 'gemma3:4b', 'mistral'],
+    runtimeLabel: 'OpenAI-compatible server (LOCAL_LLM_URL)',
+    note: 'If Ollama is already running: ollama pull qwen2.5:7b, ollama pull llama3.1:8b, or ollama pull gemma3:4b. This app does not pull them.'
   },
   {
     id: 'library-llm',
