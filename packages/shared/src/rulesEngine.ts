@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  DATE_CUE,
   detectDependencyCycle,
   HINGLISH_TIME_ANCHORS,
   resolveHinglishDateTime,
@@ -203,13 +204,22 @@ function clauseHasPriorityCue(clause: string): boolean {
 }
 
 function extractPriority(clause: string): TaskPriority {
-  if (/\b(kam important|kam zaroori|less important|low priority|not important|not so important)\b/i.test(clause)) {
+  if (
+    /\b(kam important|kam zaroori|less important|low priority|priority low|priority kam kar do|not important|not so important)\b/i.test(
+      clause
+    )
+  ) {
     return 'low';
   }
   if (/\b(urgent|asap|abhi|immediately|bahut urgent|bohot urgent)\b/i.test(clause)) return 'urgent';
-  if (/\b(zyada important|zyada zaroori|bahut important|high priority|more important|most important)\b/i.test(clause)) {
+  if (
+    /\b(zyada important|zyada zaroori|bahut important|high priority|priority high|priority badha do|more important|most important)\b/i.test(
+      clause
+    )
+  ) {
     return 'high';
   }
+  if (/\b(normal priority|medium priority)\b/i.test(clause)) return 'medium';
   if (/\bimportant\b/i.test(clause) && !/\b(kam|less|nahi|not)\b/i.test(clause)) return 'high';
   if (/\b(low priority|later|optional|non-urgent)\b/i.test(clause)) return 'low';
   return 'medium';
@@ -282,68 +292,154 @@ export function preferRulesTasks(
   return merged;
 }
 
-function normalizeTokens(text: string): string[] {
+const MATCH_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'hai', 'karo', 'kar', 'do', 'ko', 'ki', 'ka', 'ke', 'uski', 'uska', 'toh', 'bhi',
+  'add', 'hata', 'delete', 'remove', 'shift', 'move', 'task', 'tasks', 'mark', 'done',
+  'me', 'to', 'at', 'on', 'in', 'by', 'of', 'a', 'an', 'my', 'is', 'it', 'pm', 'am',
+  'se', 'pe', 'par', 'ne', 'liye', 'wala', 'wali',
+  'remind', 'reminder', 'yaad', 'dila', 'dilana', 'set', 'make', 'change', 'push', 'postpone',
+  'reschedule', 'priority', 'high', 'low', 'urgent', 'important', 'zyada', 'kam', 'time',
+  'today', 'tomorrow', 'tonight', 'aaj', 'kal', 'parso', 'subah', 'sham', 'shaam', 'raat',
+  'dopahar', 'baje', 'minute', 'minutes', 'ghanta', 'ghante', 'hour', 'hours', 'pehle', 'before',
+  'next', 'agle', 'agla', 'din', 'day', 'week', 'hafte',
+]);
+
+export function normalizeTokens(text: string): string[] {
   return text
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length > 1 && !['the', 'and', 'for', 'hai', 'karo', 'kar', 'do', 'ko', 'ki', 'ka', 'ke', 'uski', 'uska', 'toh', 'bhi', 'add', 'hata', 'delete', 'remove', 'shift', 'move', 'task', 'tasks', 'mark', 'done'].includes(w));
+    .filter((w) => w.length > 1 && !MATCH_STOP_WORDS.has(w) && !/^\d+$/.test(w));
 }
 
-export function findBestMatchingTask(query: string, existingTasks: TaskDto[]): TaskDto | null {
-  const qTokens = normalizeTokens(query);
-  if (qTokens.length === 0) return null;
-
-  let best: TaskDto | null = null;
-  let bestScore = 0;
-
-  for (const task of existingTasks) {
-    if (task.status === 'cancelled') continue;
-    const tLower = task.title.toLowerCase();
-    const tTokens = normalizeTokens(task.title);
-
-    let overlap = 0;
-    for (const qt of qTokens) {
-      if (tLower.includes(qt)) {
-        overlap += 1.2;
-      } else if (tTokens.some((tt) => tt.startsWith(qt) || qt.startsWith(tt))) {
-        overlap += 0.9;
-      }
-    }
-
-    const score = overlap / Math.max(1, Math.min(qTokens.length, tTokens.length));
-    if (score > bestScore && score >= 0.45) {
-      bestScore = score;
-      best = task;
+export function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    let last = i - 1;
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cur = prev[j] ?? 0;
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      prev[j] = Math.min((prev[j] ?? 0) + 1, (prev[j - 1] ?? 0) + 1, last + cost);
+      last = cur;
     }
   }
+  return prev[b.length] ?? 0;
+}
 
-  return best;
+function tokensEqual(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (a.length >= 4 && b.startsWith(a)) return true;
+  if (b.length >= 4 && a.startsWith(b)) return true;
+  if (a.length >= 5 && b.length >= 5 && levenshtein(a, b) <= 1) return true;
+  return false;
+}
+
+export type MatchTaskResult =
+  | { kind: 'match'; task: TaskDto }
+  | { kind: 'ambiguous'; candidates: TaskDto[] }
+  | { kind: 'none' };
+
+export function matchTask(clause: string, tasks: TaskDto[]): MatchTaskResult {
+  const qTokens = normalizeTokens(clause);
+  const scored: Array<{ task: TaskDto; score: number; phrase: boolean }> = [];
+
+  for (const task of tasks) {
+    if (task.status === 'cancelled') continue;
+    const titleTokens = normalizeTokens(task.title);
+    if (titleTokens.length === 0) continue;
+
+    const titlePhrase = titleTokens.join(' ');
+    const clauseNorm = normalizeTokens(clause).join(' ');
+    const phrase =
+      titlePhrase.length > 0 &&
+      (` ${clauseNorm} `.includes(` ${titlePhrase} `) ||
+        clause.toLowerCase().includes(task.title.toLowerCase()));
+
+    let matched = 0;
+    for (const tt of titleTokens) {
+      if (qTokens.some((qt) => tokensEqual(qt, tt))) matched += 1;
+    }
+    const score = phrase ? 1 : matched / titleTokens.length;
+    if (score > 0) scored.push({ task, score, phrase });
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    const aStart = a.task.scheduledFor ? Date.parse(a.task.scheduledFor) : Number.POSITIVE_INFINITY;
+    const bStart = b.task.scheduledFor ? Date.parse(b.task.scheduledFor) : Number.POSITIVE_INFINITY;
+    return aStart - bStart;
+  });
+
+  const best = scored[0];
+  if (!best) return { kind: 'none' };
+  const runnerUp = scored[1];
+  if (best.score >= 0.6 && (best.phrase || !runnerUp || runnerUp.score < best.score - 0.2)) {
+    return { kind: 'match', task: best.task };
+  }
+  const ambiguous = scored.filter((item) => item.score >= 0.5).slice(0, 3);
+  if (ambiguous.length >= 2) {
+    return { kind: 'ambiguous', candidates: ambiguous.map((item) => item.task) };
+  }
+  return { kind: 'none' };
+}
+
+/** Thin wrapper for older call sites: only a clear match returns a task. */
+export function findBestMatchingTask(query: string, existingTasks: TaskDto[]): TaskDto | null {
+  const result = matchTask(query, existingTasks);
+  return result.kind === 'match' ? result.task : null;
+}
+
+export function cleanTitle(raw: string): string {
+  let candidate = raw;
+  const beforeAction = raw.match(
+    /^(.+?)\s+(?:bhi\s+)?(?:add\s+karo|add\s+kar\s+do|add\s+karna|add\s+please|create\s+karo|banana\s+hai|karna\s+hai|submit\s+karna\s+hai)/i
+  );
+  if (beforeAction) candidate = beforeAction[1] ?? candidate;
+  else {
+    const afterAction = raw.match(/^(?:add|create|schedule|remind me to|new task)\s+(.+)$/i);
+    if (afterAction) candidate = afterAction[1] ?? candidate;
+  }
+
+  candidate = candidate
+    .replace(/\b(next week|agle hafte)\b/gi, ' ')
+    .replace(
+      /\b(aaj|kal|parso|parson|today|tomorrow|tonight|monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thurs|friday|fri|saturday|sat|sunday|sun|somvar|somvaar|somwar|mangalvar|mangalwar|budhvar|budhwar|guruvar|guruwar|brihaspativar|shukravar|shukrawar|shanivar|shaniwar|ravivar|raviwar|itvaar|itwar|subah|savere|dopahar|shaam|sham|raat|morning|afternoon|evening|night)\b/gi,
+      ' '
+    )
+    .replace(/\b\d{1,2}(:\d{2})?\s*(am|pm|baje)\b/gi, ' ')
+    .replace(/\b\d{1,2}:\d{2}\b/g, ' ')
+    .replace(/\bat\b/gi, ' ')
+    .replace(
+      /\b(ek|do|teen|\d+)\s*(ghanta|ghante|minute|minutes|hour|hours)\s*(pehle|before)(\s*yaad\s*dilana)?\b/gi,
+      ' '
+    )
+    .replace(/\bfor\s+\d+\s+(hour|hours|minutes)\b/gi, ' ')
+    .replace(/\b(ek|do)\s+ghante\s+ka\s+kaam\b/gi, ' ')
+    .replace(
+      /\b(submit\s+)?(karna|karni|jaana|jana|banana|likhna|padhna|lena|dena|milna|bhejna)\s*(hai|h|hain|chahiye)?\s*$/i,
+      ''
+    )
+    .replace(/\b(add karo|add kar do)\b/gi, ' ')
+    .replace(/\bko\b/gi, ' ')
+    .replace(/\s+(at|on|by|pe|par|tak)$/i, '')
+    .replace(/\b(um+|uh+|uhh+|hmm+|err+|like|matlab|yaar|you know|please|bhi)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[.,;:]+$/g, '')
+    .trim();
+
+  if (!candidate) {
+    candidate = raw.split(/\s+/).slice(0, 6).join(' ').trim();
+  }
+  if (!candidate) return 'Task';
+  return candidate.charAt(0).toUpperCase() + candidate.slice(1);
 }
 
 function extractCleanTitleForAdd(clause: string): string {
-  // Prefer text right before "add karo" / "bhi add karo" / "banana hai" / "submit karna hai"
-  const beforeAction = clause.match(
-    /^(.+?)\s+(?:bhi\s+)?(?:add\s+karo|add\s+kar\s+do|add\s+karna|add\s+please|create\s+karo|banana\s+hai|karna\s+hai|submit\s+karna\s+hai)/i
-  );
-  let candidate = beforeAction ? beforeAction[1] : clause;
-
-  // Or text right after "add" / "create" / "remind me to"
-  if (!beforeAction) {
-    const afterAction = clause.match(/^(?:add|create|schedule|remind me to|new task)\s+(.+)$/i);
-    if (afterAction) candidate = afterAction[1];
-  }
-
-  // Strip trailing time/duration/reminder fragments
-  candidate = candidate
-    .replace(/,.*$/, '')
-    .replace(/\b(aaj|kal|parso|today|tomorrow|subah|dopahar|shaam|sham|raat|morning|evening|night)\b.*$/i, '')
-    .replace(/\b(\d{1,2}(?::\d{2})?\s*(?:am|pm|baje))\b.*$/i, '')
-    .replace(/\b(bhi|please|ek|do|teen)\s*$/i, '')
-    .trim();
-
-  if (!candidate) return clause.slice(0, 80).trim();
-  return candidate.charAt(0).toUpperCase() + candidate.slice(1);
+  return cleanTitle(clause);
 }
 
 /**
@@ -466,9 +562,7 @@ const MONTH_NUMBERS: Record<string, number> = {
 };
 
 function tidyTitle(raw: string): string {
-  const cleaned = raw.replace(/\s+/g, ' ').replace(/[.,;:]+$/g, '').trim();
-  if (!cleaned) return 'Task';
-  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  return cleanTitle(raw);
 }
 
 function calendarMoments(text: string, referenceDate: Date): Array<{ index: number; iso: string }> {
@@ -579,7 +673,11 @@ function transcriptMentionsTitle(title: string, transcript: string): boolean {
   return hits.length === tokens.length || hits.length / tokens.length >= 0.75;
 }
 
-function clauseAsksForTask(clause: string): boolean {
+const HINGLISH_ADD_VERBS =
+  /\b(jaana|jana|karna|karni|banana|likhna|padhna|lena|dena|milna|bhejna|lana|khareedna|call|meet|visit|pay|book|study|revise|finish|submit|practice|read|write|go)\b/i;
+
+function clauseAsksForTask(clause: string, existingTasks: TaskDto[] = []): boolean {
+  if (/^\s*(cancel karo|cancel|nahi)\s*$/i.test(clause.trim())) return false;
   if (
     /\b(add|create|schedule|new task|subtask|assignment|homework|practice|submit|karo|karna|banana|buy)\b/i.test(
       clause
@@ -587,9 +685,19 @@ function clauseAsksForTask(clause: string): boolean {
   ) {
     return true;
   }
-  return (
+  if (
     /\bbirthday\b/i.test(clause) && /\b(tomorrow|kal|parso|\d{1,2}\s*(?:am|pm))\b/i.test(clause)
-  );
+  ) {
+    return true;
+  }
+  if (
+    DATE_CUE.test(clause) &&
+    matchTask(clause, existingTasks).kind === 'none' &&
+    HINGLISH_ADD_VERBS.test(clause)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function birthdayPerson(text: string): string | null {
@@ -675,9 +783,25 @@ function withReminder(
   if (absolute) {
     if (!scheduledFor && !deadline) scheduledFor = absolute;
     const anchor = deadline ?? scheduledFor;
-    const diff = anchor ? Math.round((Date.parse(anchor) - Date.parse(absolute)) / 60_000) : 0;
-    const offset = diff >= 0 && diff <= 10080 ? diff : 0;
-    return { ...change, scheduledFor, reminderOffsetMinutes: offset, remindAt: absolute };
+    const diff = anchor ? Math.round((Date.parse(anchor) - Date.parse(absolute)) / 60_000) : null;
+    const afterStart =
+      scheduledFor != null && Date.parse(absolute) > Date.parse(scheduledFor);
+    let reminderOffsetMinutes = change.reminderOffsetMinutes ?? null;
+    if (diff != null && diff >= 0 && diff <= 10080) {
+      reminderOffsetMinutes = diff;
+    } else if (!afterStart) {
+      reminderOffsetMinutes = 0;
+    }
+    const reason = afterStart
+      ? `${change.reason ?? clause}. Reminder is after the task starts`
+      : change.reason;
+    return {
+      ...change,
+      scheduledFor,
+      reminderOffsetMinutes,
+      remindAt: absolute,
+      reason
+    };
   }
 
   const anchor = deadline ?? scheduledFor;
@@ -724,8 +848,12 @@ export function applySpokenReminders(
       .map((change, index) => ({ change, index }))
       .filter((item) => !used.has(item.index) && item.change.action !== 'delete')
       .map((item) => item.index);
-    const fallbackIndex =
-      matchIndex >= 0 ? matchIndex : unusedIndexes.length === 1 ? unusedIndexes[0] ?? -1 : -1;
+    const singleUnused = unusedIndexes.length === 1 ? unusedIndexes[0] ?? -1 : -1;
+    const singleChange = singleUnused >= 0 ? next[singleUnused] : null;
+    const allowFallback =
+      singleChange != null &&
+      (clauseMentionsTitle(clause, singleChange.title) || singleChange.reason === clause);
+    const fallbackIndex = matchIndex >= 0 ? matchIndex : allowFallback ? singleUnused : -1;
     if (fallbackIndex < 0) continue;
     used.add(fallbackIndex);
     next[fallbackIndex] = withReminder(next[fallbackIndex], clause, referenceDate, defaultOffsetMinutes);
@@ -753,14 +881,25 @@ export function clauseHasClockOrAnchor(clause: string): boolean {
 
 export function dayOffsetFromClause(clause: string): number {
   const lower = clause.toLowerCase();
+  if (/\b(next week|agle hafte)\b/i.test(lower)) return 7;
   if (/\b(parso|parson|day after tomorrow)\b/i.test(lower)) return 2;
   if (/\b(kal|tomorrow)\b/i.test(lower)) return 1;
+  if (/\b(aaj|today)\b/i.test(lower)) return 0;
   return 0;
 }
 
+function clauseHasDayCue(clause: string): boolean {
+  return /\b(aaj|today|kal|tomorrow|parso|parson|day after tomorrow|next week|agle hafte|monday|mon|tuesday|tue|tues|wednesday|wed|thursday|thu|thurs|friday|fri|saturday|sat|sunday|sun|somvar|somvaar|somwar|mangalvar|mangalwar|budhvar|budhwar|guruvar|guruwar|brihaspativar|shukravar|shukrawar|shanivar|shaniwar|ravivar|raviwar|itvaar|itwar|सोमवार|मंगलवार|बुधवार|गुरुवार|शुक्रवार|शनिवार|रविवार|(?:next|agle)\s+\w+)\b/i.test(
+    clause
+  );
+}
+
+function hasDeadlineCue(clause: string): boolean {
+  return /\b(deadline|due|last date|tak|by)\b/i.test(clause);
+}
+
 /**
- * Day-only phrases keep each task's own clock; clock phrases use the resolver.
- * Used by bulk and single-task reschedules (Phase 0 / §1.7).
+ * Relative to the task: clock-only keeps the date, day-only keeps the clock, both use both.
  */
 export function resolveScheduleForExistingTask(
   task: Pick<TaskDto, 'scheduledFor' | 'timeSlot'>,
@@ -768,17 +907,45 @@ export function resolveScheduleForExistingTask(
   referenceDate: Date
 ): { isoDate: string; timeSlot: string } {
   const resolved = resolveHinglishDateTime(clause, referenceDate);
-  if (!clauseHasClockOrAnchor(clause) && task.scheduledFor) {
-    const existing = new Date(task.scheduledFor);
-    const shifted = new Date(referenceDate.getTime());
-    shifted.setDate(shifted.getDate() + dayOffsetFromClause(clause));
+  if (!task.scheduledFor) {
+    return { isoDate: resolved.isoDate, timeSlot: resolved.timeSlot };
+  }
+
+  const existing = new Date(task.scheduledFor);
+  const hasClock = clauseHasClockOrAnchor(clause);
+  const hasDay = clauseHasDayCue(clause);
+
+  if (hasClock && !hasDay) {
+    const kept = new Date(existing.getTime());
+    const resolvedClock = new Date(resolved.isoDate);
+    kept.setHours(resolvedClock.getHours(), resolvedClock.getMinutes(), 0, 0);
+    return {
+      isoDate: kept.toISOString(),
+      timeSlot: resolved.timeSlot
+    };
+  }
+
+  if (!hasClock && hasDay) {
+    const shifted = new Date(resolved.isoDate);
     shifted.setHours(existing.getHours(), existing.getMinutes(), 0, 0);
     return {
       isoDate: shifted.toISOString(),
       timeSlot: task.timeSlot ?? resolved.timeSlot
     };
   }
+
   return { isoDate: resolved.isoDate, timeSlot: resolved.timeSlot };
+}
+
+function startsAfterDeadlineReason(clause: string, scheduledFor: string | null, deadline: string | null): string {
+  if (
+    scheduledFor &&
+    deadline &&
+    Date.parse(scheduledFor) > Date.parse(deadline)
+  ) {
+    return `${clause}. Starts after its deadline`;
+  }
+  return clause;
 }
 
 /** When a delete targets task X, drop reschedule/update cards for the same X. */
@@ -913,14 +1080,42 @@ export function extractProposedChangesWithRules(
   let seq = 1;
 
   for (const clause of clauses) {
-    if (
-      /\b(zyada important|kam important|bahut important|high priority|low priority|less important|more important|most important)\b/i.test(
+    const priorityOnlyCue =
+      /\b(high priority|priority high|low priority|priority low|normal priority|medium priority|priority badha do|priority kam kar do|zyada important|kam important|bahut important|less important|more important|most important|not important|important)\b/i.test(
         clause
-      ) &&
-      !spokenTaskTitle(clause)
+      ) ||
+      (/\b(urgent|bahut urgent|asap|abhi)\b/i.test(clause) && !/\bnon-urgent\b/i.test(clause));
+    if (
+      priorityOnlyCue &&
+      !spokenTaskTitle(clause) &&
+      !/\b(add|create|schedule|new task|non-urgent|shift|reschedule|postpone)\b/i.test(clause)
     ) {
+      const named = matchTask(clause, existingTasks);
       const last = changes.filter((item) => item.action !== 'delete').at(-1);
-      if (last) last.priority = extractPriority(clause);
+      if (named.kind === 'match') {
+        const target = named.task;
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'update',
+          badge: 'Moved',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: extractPriority(clause),
+          effortMinutes: target.effortMinutes,
+          timeSlot: target.timeSlot,
+          scheduledFor: target.scheduledFor,
+          deadline: target.deadline,
+          reminderOffsetMinutes: target.reminderOffsetMinutes,
+          subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
+          dependencyIds: target.dependencyIds,
+          reason: clause
+        });
+        continue;
+      }
+      if (!last) continue;
+      last.priority = extractPriority(clause);
       continue;
     }
 
@@ -1060,10 +1255,7 @@ export function extractProposedChangesWithRules(
       const deadline =
         labeledMoment(clause, /\b(last date|due date|deadline|due on|due by|submit by)\b/i, referenceDate) ??
         (/\btak\b/i.test(clause) ? resolveHinglishDateTime(clause, referenceDate).isoDate : null);
-      const scheduleCue =
-        /\b(schedule|aaj|kal|parso|today|tomorrow|subah|dopahar|shaam|sham|raat|morning|evening|night|\d{1,2}(?::\d{2})?\s*(?:am|pm|baje))\b/i.test(
-          clause
-        );
+      const scheduleCue = DATE_CUE.test(clause);
       const resolved = scheduleCue ? resolveHinglishDateTime(clause, referenceDate) : null;
       changes.push(
         withReminder(
@@ -1094,13 +1286,21 @@ export function extractProposedChangesWithRules(
 
     if (hasReminderCue(clause) && !/\b(add|create|schedule|new task|subtask)\b/i.test(clause)) {
       const pool = [...existingTasks, ...changes.map(stubTask)];
-      const named = findBestMatchingTask(clause, pool);
+      const matched = matchTask(clause, pool);
+      const named = matched.kind === 'match' ? matched.task : null;
       const open = named
         ? changes.find((item) => item.id === named.id || item.targetTaskId === named.id)
-        : changes.filter((item) => item.action !== 'delete').at(-1);
-      if (open) {
-        const filled = withReminder(open, clause, referenceDate);
-        Object.assign(open, filled);
+        : undefined;
+      const lastSameClause = changes
+        .filter((item) => item.action !== 'delete' && item.reason === clause)
+        .at(-1);
+      const fallbackOpen =
+        open ??
+        lastSameClause ??
+        (matched.kind === 'none' ? undefined : changes.filter((item) => item.action !== 'delete').at(-1));
+      if (fallbackOpen && (named || fallbackOpen.reason === clause || clauseMentionsTitle(clause, fallbackOpen.title))) {
+        const filled = withReminder(fallbackOpen, clause, referenceDate);
+        Object.assign(fallbackOpen, filled);
         continue;
       }
       if (named) {
@@ -1130,6 +1330,52 @@ export function extractProposedChangesWithRules(
         );
         continue;
       }
+      const remindTo =
+        clause.match(/\bremind me to\s+(.+)/i) ??
+        clause.match(/(.+)\s+(?:yaad dilana|yaad dila dena)\b/i);
+      if (
+        matched.kind === 'none' &&
+        !remindTo &&
+        (extractReminderOffsetMinutes(clause) != null || DATE_CUE.test(clause))
+      ) {
+        const last = changes.filter((item) => item.action !== 'delete').at(-1);
+        if (last) {
+          Object.assign(last, withReminder(last, clause, referenceDate));
+          continue;
+        }
+      }
+      if (matched.kind === 'none' && remindTo?.[1]) {
+        const resolved = DATE_CUE.test(clause)
+          ? resolveHinglishDateTime(clause, referenceDate)
+          : null;
+        const before = extractReminderOffsetMinutes(clause);
+        changes.push(
+          withReminder(
+            {
+              id: `chg_${seq++}`,
+              action: 'add',
+              badge: 'New',
+              targetTaskId: null,
+              targetTaskTitle: null,
+              title: cleanTitle(remindTo[1]),
+              description: null,
+              priority: 'medium',
+              effortMinutes: null,
+              timeSlot: resolved?.timeSlot ?? null,
+              scheduledFor: resolved?.isoDate ?? null,
+              deadline: null,
+              reminderOffsetMinutes: before ?? 0,
+              remindAt: before == null ? resolved?.isoDate ?? null : null,
+              subtasks: [],
+              dependencyIds: [],
+              reason: clause
+            },
+            clause,
+            referenceDate
+          )
+        );
+        continue;
+      }
     }
 
     const intent = routeVoiceIntent(clause);
@@ -1142,6 +1388,7 @@ export function extractProposedChangesWithRules(
       const targets = nonUrgent.slice(0, 4);
       for (const target of targets) {
         const schedule = resolveScheduleForExistingTask(target, clause, referenceDate);
+        const deadline = hasDeadlineCue(clause) ? schedule.isoDate : target.deadline;
         changes.push({
           id: `chg_${seq++}`,
           action: 'reschedule',
@@ -1154,11 +1401,11 @@ export function extractProposedChangesWithRules(
           effortMinutes: target.effortMinutes,
           timeSlot: schedule.timeSlot,
           scheduledFor: schedule.isoDate,
-          deadline: target.deadline,
+          deadline,
           reminderOffsetMinutes: target.reminderOffsetMinutes,
           subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
           dependencyIds: target.dependencyIds,
-          reason: clause
+          reason: startsAfterDeadlineReason(clause, schedule.isoDate, deadline)
         });
       }
       continue;
@@ -1169,6 +1416,7 @@ export function extractProposedChangesWithRules(
       const target = findBestMatchingTask(clause, existingTasks);
       if (target) {
         const schedule = resolveScheduleForExistingTask(target, clause, referenceDate);
+        const deadline = hasDeadlineCue(clause) ? schedule.isoDate : target.deadline;
         changes.push({
           id: `chg_${seq++}`,
           action: 'reschedule',
@@ -1181,12 +1429,12 @@ export function extractProposedChangesWithRules(
           effortMinutes: extractEffortMinutes(clause) ?? target.effortMinutes,
           timeSlot: schedule.timeSlot,
           scheduledFor: schedule.isoDate,
-          deadline: target.deadline,
+          deadline,
           reminderOffsetMinutes:
             extractReminderOffsetMinutes(clause) ?? target.reminderOffsetMinutes,
           subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
           dependencyIds: target.dependencyIds,
-          reason: clause
+          reason: startsAfterDeadlineReason(clause, schedule.isoDate, deadline)
         });
       }
       continue;
@@ -1249,6 +1497,14 @@ export function extractProposedChangesWithRules(
     if (intent === 'update') {
       const target = findBestMatchingTask(clause, existingTasks);
       if (target) {
+        const schedule = DATE_CUE.test(clause)
+          ? resolveScheduleForExistingTask(target, clause, referenceDate)
+          : null;
+        const deadline = hasDeadlineCue(clause)
+          ? schedule?.isoDate ??
+            labeledMoment(clause, /\b(last date|due date|deadline|due on|due by|submit by)\b/i, referenceDate) ??
+            target.deadline
+          : target.deadline;
         changes.push(
           withReminder(
             {
@@ -1259,15 +1515,15 @@ export function extractProposedChangesWithRules(
               targetTaskTitle: target.title,
               title: target.title,
               description: target.description,
-              priority: extractPriority(clause),
+              priority: clauseHasPriorityCue(clause) ? extractPriority(clause) : target.priority,
               effortMinutes: extractEffortMinutes(clause) ?? target.effortMinutes,
-              timeSlot: target.timeSlot,
-              scheduledFor: target.scheduledFor,
-              deadline: target.deadline,
+              timeSlot: schedule?.timeSlot ?? target.timeSlot,
+              scheduledFor: schedule?.isoDate ?? target.scheduledFor,
+              deadline,
               reminderOffsetMinutes: target.reminderOffsetMinutes,
               subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
               dependencyIds: target.dependencyIds,
-              reason: clause
+              reason: startsAfterDeadlineReason(clause, schedule?.isoDate ?? target.scheduledFor, deadline)
             },
             clause,
             referenceDate
@@ -1278,17 +1534,17 @@ export function extractProposedChangesWithRules(
     }
 
     // 6. An existing task that was named is adjusted. A new task is added only when the sentence asks for one.
-    const namedExisting = existingTasks.find(
-      (task) => task.status !== 'cancelled' && transcriptMentionsTitle(task.title, clause)
-    );
-    if (namedExisting && !clauseAsksForTask(clause)) {
+    const namedMatch = matchTask(clause, existingTasks);
+    const namedExisting = namedMatch.kind === 'match' ? namedMatch.task : null;
+    const explicitNewTask = /\b(add|create|new task|bhi\s+add|add\s+karo|add\s+kar\s+do)\b/i.test(clause);
+    if (namedExisting && !explicitNewTask) {
+      const schedule = DATE_CUE.test(clause)
+        ? resolveScheduleForExistingTask(namedExisting, clause, referenceDate)
+        : null;
       const deadline =
         labeledMoment(clause, /\b(last date|due date|deadline|due on|due by|submit by)\b/i, referenceDate) ??
-        (/\btak\b/i.test(clause) ? resolveHinglishDateTime(clause, referenceDate).isoDate : null);
-      const scheduleCue = /\b(schedule|aaj|kal|parso|today|tomorrow|friday|subah|dopahar|shaam|sham|raat|morning|evening|night|\d{1,2}:\d{2}|\d{1,2}\s*(?:am|pm|baje))\b/i.test(
-        clause
-      );
-      const resolved = scheduleCue ? resolveHinglishDateTime(clause, referenceDate) : null;
+        (hasDeadlineCue(clause) && schedule ? schedule.isoDate : null) ??
+        namedExisting.deadline;
       changes.push(
         withReminder(
           {
@@ -1299,19 +1555,21 @@ export function extractProposedChangesWithRules(
             targetTaskTitle: namedExisting.title,
             title: namedExisting.title,
             description: namedExisting.description,
-            priority: /\b(urgent|asap|zaroori|abhi|immediately|high priority|important|imp|exam|assignment|submission|low priority|later|optional|non-urgent)\b/i.test(
-              clause
-            )
+            priority: clauseHasPriorityCue(clause)
               ? extractPriority(clause)
               : namedExisting.priority,
             effortMinutes: extractEffortMinutes(clause) ?? namedExisting.effortMinutes,
-            timeSlot: resolved?.timeSlot ?? namedExisting.timeSlot,
-            scheduledFor: resolved?.isoDate ?? namedExisting.scheduledFor,
-            deadline: deadline ?? namedExisting.deadline,
+            timeSlot: schedule?.timeSlot ?? namedExisting.timeSlot,
+            scheduledFor: schedule?.isoDate ?? namedExisting.scheduledFor,
+            deadline,
             reminderOffsetMinutes: namedExisting.reminderOffsetMinutes,
             subtasks: namedExisting.subtasks.map((subtask) => ({ title: subtask.title, done: subtask.done })),
             dependencyIds: namedExisting.dependencyIds,
-            reason: clause
+            reason: startsAfterDeadlineReason(
+              clause,
+              schedule?.isoDate ?? namedExisting.scheduledFor,
+              deadline
+            )
           },
           clause,
           referenceDate
@@ -1320,15 +1578,13 @@ export function extractProposedChangesWithRules(
       continue;
     }
 
-    if (!clauseAsksForTask(clause)) continue;
+    if (!clauseAsksForTask(clause, existingTasks)) continue;
 
     const copy = shortTaskCopy(clause);
     const deadline =
       labeledMoment(clause, /\b(last date|due date|deadline|due on|due by|submit by)\b/i, referenceDate) ??
       (/\btak\b/i.test(clause) ? resolveHinglishDateTime(clause, referenceDate).isoDate : null);
-    const scheduleCue = /\b(schedule|aaj|kal|parso|today|tomorrow|subah|dopahar|shaam|sham|raat|morning|evening|night|\d{1,2}:\d{2}|\d{1,2}\s*(?:am|pm|baje))\b/i.test(
-      clause
-    );
+    const scheduleCue = DATE_CUE.test(clause);
     const resolved = scheduleCue ? resolveHinglishDateTime(clause, referenceDate) : null;
 
     changes.push(
