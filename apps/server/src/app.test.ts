@@ -1,15 +1,51 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { MISSING_KEY_MESSAGE, SAMPLE_VOICE_SENTENCE, type UnderstandResponseDto } from '@rubi/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MISSING_KEY_MESSAGE, SAMPLE_VOICE_SENTENCE, UNSEEN_SENTENCES, type UnderstandResponseDto } from '@rubi/shared';
 import { createApp } from './app.js';
 import { InMemoryTaskRepository } from './db/repository.js';
 import { InMemoryProviderStore } from './db/providerStore.js';
 import { InMemoryExtrasStore } from './db/extrasStore.js';
 import { ModelLibrary, ollamaBaseUrl } from './services/modelLibraryService.js';
 
+const llmStub = vi.hoisted(() => ({
+  mode: 'real' as 'real' | 'return' | 'throw',
+  value: [] as unknown,
+  error: null as Error | null
+}));
+
+vi.mock('./services/llmService.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./services/llmService.js')>();
+  return {
+    ...actual,
+    understandWithLlmProvider: (params: Parameters<typeof actual.understandWithLlmProvider>[0]) => {
+      if (llmStub.mode === 'throw') return Promise.reject(llmStub.error ?? new Error('stub'));
+      if (llmStub.mode === 'return') return Promise.resolve(llmStub.value);
+      return actual.understandWithLlmProvider(params);
+    }
+  };
+});
+
+const ROW3 = UNSEEN_SENTENCES.find((row) => row.id === 3)?.sentence ?? '';
+const MODEL_UNAVAILABLE = 'The Hindi model is not running, so I used the built-in rules.';
+
+function taskSnapshot(tasks: Array<{ id: string; title: string; status: string; scheduledFor: string | null; priority: string }>) {
+  return tasks.map((task) => ({
+    id: task.id,
+    title: task.title,
+    status: task.status,
+    scheduledFor: task.scheduledFor,
+    priority: task.priority
+  }));
+}
+
 describe('@rubi/server API (M0 + M2 + M3)', () => {
+  afterEach(() => {
+    llmStub.mode = 'real';
+    llmStub.value = [];
+    llmStub.error = null;
+  });
   it('responds on /api/health and serves tasks CRUD + summary', async () => {
     const taskRepo = new InMemoryTaskRepository();
     const providerStore = new InMemoryProviderStore();
@@ -611,7 +647,8 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       });
       expect(gymRes.status).toBe(200);
       const gymBody = (await gymRes.json()) as UnderstandResponseDto;
-      expect(gymBody.engineUsed).toBe('Rules');
+      expect(gymBody.engineUsed).toBe('Rules (model unavailable)');
+      expect(gymBody.notice).toEqual({ type: 'model_unavailable', message: MODEL_UNAVAILABLE });
       expect(gymBody.changes.length).toBeGreaterThan(0);
       expect((await taskRepo.listTasks()).map((t) => t.id).sort()).toEqual(
         before.map((t) => t.id).sort()
@@ -624,9 +661,168 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       });
       expect(missRes.status).toBe(200);
       const missBody = (await missRes.json()) as UnderstandResponseDto;
-      expect(missBody.changes).toEqual([]);
-      expect(missBody.engineUsed).toBe('Rules');
-      expect(missBody.commandAction?.message ?? '').toMatch(/not reachable/i);
+      // Junk speech becomes Check/unclear cards instead of inventing a task.
+      expect(missBody.changes.every((c) => c.action === 'unclear')).toBe(true);
+      expect(missBody.changes.some((c) => c.action === 'add')).toBe(false);
+      expect(missBody.engineUsed).toBe('Rules (model unavailable)');
+      expect(missBody.notice).toEqual({ type: 'model_unavailable', message: MODEL_UNAVAILABLE });
+      expect(missBody.commandAction?.message ?? '').toMatch(/not reachable|not running|unavailable/i);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('lets a valid LLM answer decide row 3, and drops a bad target', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    await providerStore.saveConfig({
+      job: 'llm',
+      providerId: 'gemini',
+      apiKey: 'test-key-not-used',
+      model: 'gemini-2.5-flash',
+      isActive: true,
+      isConnected: true
+    });
+    const before = taskSnapshot(await taskRepo.listTasks());
+    const lab = (await taskRepo.listTasks()).find((task) => task.title === 'Lab record');
+    expect(lab?.id).toBeTruthy();
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+
+      llmStub.mode = 'return';
+      llmStub.value = [
+        {
+          id: 'llm_gym',
+          action: 'add',
+          badge: 'New',
+          title: 'Gym',
+          description: 'LLM decided gym shift',
+          priority: 'medium',
+          scheduledFor: '2026-12-03T13:30:00.000Z',
+          subtasks: [],
+          dependencyIds: []
+        },
+        {
+          id: 'llm_lab',
+          action: 'remind',
+          badge: 'Reminder',
+          targetTaskId: lab?.id,
+          targetTaskTitle: 'Lab record',
+          title: 'Lab record',
+          description: 'LLM decided lab reminder',
+          priority: 'medium',
+          reminderOffsetMinutes: 60,
+          subtasks: [],
+          dependencyIds: []
+        }
+      ];
+      const validRes = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: ROW3 })
+      });
+      expect(validRes.status).toBe(200);
+      const validBody = (await validRes.json()) as UnderstandResponseDto;
+      expect(validBody.engineUsed).toBe('Gemini');
+      expect(validBody.changes.some((change) => change.description === 'LLM decided gym shift')).toBe(true);
+      expect(validBody.changes.some((change) => change.description === 'LLM decided lab reminder')).toBe(true);
+      expect(validBody.notice).toBeUndefined();
+      expect(taskSnapshot(await taskRepo.listTasks())).toEqual(before);
+
+      llmStub.mode = 'throw';
+      llmStub.error = new SyntaxError('Unexpected token i in JSON');
+      const invalidRes = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: ROW3 })
+      });
+      expect(invalidRes.status).toBe(200);
+      const invalidBody = (await invalidRes.json()) as UnderstandResponseDto;
+      expect(invalidBody.engineUsed).toBe('Rules');
+      expect(invalidBody.notice).toBeUndefined();
+      expect(invalidBody.changes.length).toBeGreaterThan(0);
+      expect(invalidBody.changes.some((change) => change.description === 'LLM decided gym shift')).toBe(false);
+      expect(taskSnapshot(await taskRepo.listTasks())).toEqual(before);
+
+      llmStub.mode = 'return';
+      llmStub.value = [
+        {
+          id: 'llm_bad',
+          action: 'reschedule',
+          badge: 'Moved',
+          targetTaskId: 'missing-task',
+          title: 'Gym',
+          priority: 'medium',
+          subtasks: [],
+          dependencyIds: []
+        },
+        {
+          id: 'llm_lab_ok',
+          action: 'remind',
+          badge: 'Reminder',
+          targetTaskId: lab?.id,
+          targetTaskTitle: 'Lab record',
+          title: 'Lab record',
+          description: 'LLM decided lab reminder',
+          priority: 'medium',
+          reminderOffsetMinutes: 60,
+          subtasks: [],
+          dependencyIds: []
+        }
+      ];
+      const droppedRes = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: ROW3 })
+      });
+      expect(droppedRes.status).toBe(200);
+      const droppedBody = (await droppedRes.json()) as UnderstandResponseDto;
+      expect(droppedBody.changes.some((change) => change.targetTaskId === 'missing-task')).toBe(false);
+      expect(droppedBody.changes.some((change) => change.description === 'LLM decided lab reminder')).toBe(true);
+      expect(droppedBody.engineUsed).toBe('Gemini');
+      expect(taskSnapshot(await taskRepo.listTasks())).toEqual(before);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('answers 200 with Rules when the local model throws a network error', async () => {
+    const taskRepo = new InMemoryTaskRepository();
+    const providerStore = new InMemoryProviderStore();
+    await Promise.all([taskRepo.init(), providerStore.init()]);
+    await providerStore.saveConfig({
+      job: 'llm',
+      providerId: 'local-llm',
+      baseUrl: 'http://127.0.0.1:9/v1/chat/completions',
+      model: 'qwen2.5:7b',
+      isActive: true,
+      isConnected: true
+    });
+    const before = taskSnapshot(await taskRepo.listTasks());
+    llmStub.mode = 'throw';
+    llmStub.error = new Error('fetch failed');
+    const app = createApp({ taskRepo, providerStore });
+    const server = app.listen(0);
+    try {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const base = `http://127.0.0.1:${port}`;
+      const res = await fetch(`${base}/api/voice/understand`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transcript: ROW3 })
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as UnderstandResponseDto;
+      expect(body.engineUsed).toBe('Rules (model unavailable)');
+      expect(body.notice).toEqual({ type: 'model_unavailable', message: MODEL_UNAVAILABLE });
+      expect(body.changes.length).toBeGreaterThan(0);
+      expect(taskSnapshot(await taskRepo.listTasks())).toEqual(before);
     } finally {
       server.close();
     }

@@ -16,6 +16,7 @@ export interface LlmUnderstandParams {
   baseUrl: string | null;
   model: string;
   cleanedTranscript: string;
+  originalTranscript?: string;
   existingTasks: TaskDto[];
   timezone: string;
 }
@@ -34,70 +35,62 @@ function zoneContext(timezone: string, now = new Date()) {
   };
 }
 
+const FEW_SHOT = [
+  'Examples assume it is Tuesday 1 Dec 2026, 09:00 IST. The ids below are illustrations. Use ids from Existing tasks.',
+  'Transcript: "Gym ko parso shift kar do aur lab record ka reminder ek ghanta pehle laga do"',
+  '[{"action":"reschedule","targetTaskId":"t3","title":"Gym","scheduledFor":"2026-12-03T19:00:00+05:30","priority":"medium"},{"action":"remind","targetTaskId":"t1","title":"Lab record","reminderOffsetMinutes":60,"priority":"medium"}]',
+  'Transcript: "So basically I need to finish OS notes by Thursday and also the gym thing move it to 8 pm"',
+  '[{"action":"add","title":"OS notes","deadline":"2026-12-03T23:45:00+05:30","priority":"medium"},{"action":"reschedule","targetTaskId":"t3","title":"Gym","scheduledFor":"2026-12-01T20:00:00+05:30","priority":"medium"}]',
+  'Transcript: "Mujhe yaad dilana ki kal subah 8 baje medicine leni hai"',
+  '[{"action":"add","title":"Medicine","scheduledFor":"2026-12-02T08:00:00+05:30","remindAt":"2026-12-02T08:00:00+05:30","reminderOffsetMinutes":0,"priority":"medium"}]',
+  'Transcript: "ML test prep cancel karo, uski jagah project report likhni hai kal"',
+  '[{"action":"delete","targetTaskId":"t4","title":"ML test preparation"},{"action":"add","title":"Project report","scheduledFor":"2026-12-02T23:45:00+05:30","priority":"medium"}]'
+].join('\n');
+
 function buildSystemPrompt(existingTasks: TaskDto[], timezone: string): string {
   const taskList = existingTasks
     .filter((t) => t.status !== 'cancelled')
-    .map((t) => `- id:${t.id} | title:"${t.title}" | priority:${t.priority} | status:${t.status}`)
+    .map(
+      (t) =>
+        `- id:${t.id} | title:"${t.title}" | start:${t.scheduledFor ?? 'none'} | effort:${t.effortMinutes ?? 'none'} | priority:${t.priority}`
+    )
     .join('\n');
   const z = zoneContext(timezone);
 
-  const year = z.todayYmd.slice(0, 4);
-  const deadlineExample = `${year}-12-05T17:00:00${z.offset}`;
-  const remindExample = `${z.todayYmd}T17:00:00${z.offset}`;
-  const deadlineGap = Math.max(0, Math.round((Date.parse(deadlineExample) - Date.parse(remindExample)) / 60_000));
-  const example = `Example of messy speech. Transcript: "okay today in the Python we have to create a library to complete the assignment the deadline of the assignment is five December remind me five PM today so I can complete the assignment and my friend Roth birthday and remind me to give him gift shoes or watch for the shoes remind me nine AM tomorrow and watch के तीन बजे"
-Reply: {"changes":[
-{"action":"add","targetTaskTitle":null,"title":"Python assignment","description":"Create a library to complete the assignment.","priority":"medium","effortMinutes":null,"timeSlot":"Evening","scheduledFor":null,"deadline":"${deadlineExample}","reminderOffsetMinutes":${deadlineGap},"remindAt":"${remindExample}","subtasks":[]},
-{"action":"add","targetTaskTitle":null,"title":"Gift shoes","description":"Gift for Roth's birthday.","priority":"medium","effortMinutes":null,"timeSlot":"Morning","scheduledFor":null,"deadline":null,"reminderOffsetMinutes":0,"remindAt":"${z.tomorrowYmd}T09:00:00${z.offset}","subtasks":[]},
-{"action":"add","targetTaskTitle":null,"title":"Gift watch","description":"Gift for Roth's birthday.","priority":"medium","effortMinutes":null,"timeSlot":"Afternoon","scheduledFor":null,"deadline":null,"reminderOffsetMinutes":0,"remindAt":"${z.tomorrowYmd}T15:00:00${z.offset}","subtasks":[]}]}`;
-
   return [
-    'You are a structured task parser for R.U.B.I., a voice-first smart to-do app for Indian students and working professionals.',
-    `It is now ${z.nowLabel} (${timezone}). Today is ${z.todayYmd}. Tomorrow is ${z.tomorrowYmd}.`,
-    `Write every datetime as ISO-8601 ending in ${z.offset}, for example ${z.tomorrowYmd}T09:00:00${z.offset}.`,
-    'Return ONLY valid JSON matching: { "changes": [ ... ] }. No markdown.',
-    'The text is speech recognition. Drop uh, um, okay, and repeated words. Nonsense that is not a task ("schedulate suffer by than") is noise. Keep the task that is clear.',
-    'Never use Okay, Uh, Watch, Shoes, Gift, or Birthday as a title. Never paste the transcript into a title or a description.',
-    'A title is 2 to 4 words, such as "Python assignment" or "Gift shoes".',
-    'A description is one short sentence. If there is nothing to add, use null.',
-    'Use only tasks the person actually said. Never invent a task, subject, name, or time.',
-    'Return one change per task they have to do. The same task said twice is one change.',
-    'A birthday, meeting, or class is not a card. Name it in the description of the gift or the homework. Never return a card for the occasion.',
-    'Shoes and a watch are two cards when their reminder times differ. Nine AM belongs to the shoes. तीन बजे / teen baje belongs to the watch and means 3:00 PM.',
-    '"Deadline is five December" is the deadline. "Remind me five PM today" is remindAt for that same task, not a second card, and not the deadline.',
-    '"Morning" means AM. If the clock disagrees with the word ("morning nine PM"), follow the word.',
-    '"Today" and "tomorrow" stay in force until another day is named. If no time was spoken, use null.',
-    'If they are adjusting a task that already exists, update that task. Never add a second copy.',
-    'Hindi in the same utterance counts. घड़ी means watch, खरीदना means buy, याद दिलाना means remind me. तीन बजे means 3:00 PM.',
-    'Each item in "changes" must have:',
-    '- action: "add" | "reschedule" | "update" | "delete"',
-    '- targetTaskTitle: string | null (closest existing task for reschedule, update, delete, or for adding a subtask)',
-    '- title: 1 to 6 words from the transcript. Never a sentence.',
-    '- description: one clean sentence using only what they said, in the language and script they spoke. null if there is nothing to add.',
-    '- priority: "low" | "medium" | "high" | "urgent". High when the deadline is within 24 hours, urgent only if they say urgent or ASAP, low if they say whenever, otherwise medium.',
-    '- effortMinutes: integer only when they said minutes or hours for that task. Otherwise null. Never guess.',
-    '- timeSlot: "Morning" | "Afternoon" | "Evening" | "Night" | null',
-    '- scheduledFor: ISO-8601 datetime when they schedule a time to do it. Null if they only gave a deadline.',
-    '- deadline: ISO-8601 datetime only for a due date, last date, or "tak". Null otherwise.',
-    '- reminderOffsetMinutes: integer, minutes BEFORE the deadline (or the scheduled time if no deadline). Never a datetime.',
-    '- remindAt: ISO-8601 datetime when they name the reminder clock time. Null otherwise.',
-    '- subtasks: array of { "title": string, "done": false } only for parts they named. Otherwise [].',
-    example,
+    'You turn spoken English, Hindi, or Hinglish (Roman or Devanagari) into task changes for R.U.B.I.',
+    `It is now ${z.nowLabel} (${timezone}, IST when the zone is Asia/Kolkata). Today is ${z.todayYmd}. Tomorrow is ${z.tomorrowYmd}.`,
+    `Return ONLY a JSON array of proposed changes. No markdown and no wrapper object.`,
+    'Each item uses action "add" | "reschedule" | "update" | "delete" | "remind" | "complete" | "unclear".',
+    'Use the exact task id for an edit. Never invent a task, person, or time that was not spoken.',
+    `Write datetimes as ISO-8601 with offset ${z.offset}. A date with no clock is ${z.todayYmd.slice(0, 4)}-MM-DDT23:45:00${z.offset}.`,
+    'A title is a short name, not the sentence. If a clause is not a task, use action "unclear" and put the clause in rawText.',
+    'effortMinutes is set only when minutes or hours were spoken. Otherwise null.',
+    FEW_SHOT,
     'Existing tasks:',
     taskList || '(none)'
   ].join('\n');
 }
 
-function parseJsonFromLlmText(rawText: string): { changes?: unknown[] } {
+function parseJsonFromLlmText(rawText: string): unknown[] {
   const cleaned = rawText
     .trim()
     .replace(/^```(?:json)?/i, '')
     .replace(/```$/, '')
     .trim();
-  const start = cleaned.indexOf('{');
-  const end = cleaned.lastIndexOf('}');
+  const arrayStart = cleaned.indexOf('[');
+  const objectStart = cleaned.indexOf('{');
+  const start =
+    arrayStart >= 0 && (objectStart < 0 || arrayStart < objectStart) ? arrayStart : objectStart;
+  const endChar = start === arrayStart ? ']' : '}';
+  const end = cleaned.lastIndexOf(endChar);
   const jsonSlice = start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned;
-  return JSON.parse(jsonSlice) as { changes?: unknown[] };
+  const parsed = JSON.parse(jsonSlice) as unknown;
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { changes?: unknown }).changes)) {
+    return (parsed as { changes: unknown[] }).changes;
+  }
+  return [];
 }
 
 function normalizeLlmChanges(rawChanges: unknown[], existingTasks: TaskDto[]): ProposedChange[] {
@@ -108,14 +101,30 @@ function normalizeLlmChanges(rawChanges: unknown[], existingTasks: TaskDto[]): P
     if (!item || typeof item !== 'object') continue;
     const obj = item as Record<string, unknown>;
     const actionRaw = String(obj.action || 'add').toLowerCase();
-    const action =
-      actionRaw === 'reschedule' || actionRaw === 'update' || actionRaw === 'delete'
-        ? actionRaw
-        : 'add';
-    const badge = action === 'add' ? 'New' : action === 'delete' ? 'Removed' : 'Moved';
+    const known = ['add', 'reschedule', 'update', 'delete', 'remind', 'complete', 'unclear'];
+    const action = known.includes(actionRaw) ? actionRaw : 'add';
+    const badge =
+      action === 'add'
+        ? 'New'
+        : action === 'delete'
+          ? 'Removed'
+          : action === 'remind'
+            ? 'Reminder'
+            : action === 'complete'
+              ? 'Done'
+              : action === 'unclear'
+                ? 'Check'
+                : 'Moved';
 
+    const providedId = typeof obj.targetTaskId === 'string' ? obj.targetTaskId : null;
     const targetQuery = String(obj.targetTaskTitle || obj.title || '');
-    const matched = action !== 'add' ? findBestMatchingTask(targetQuery, existingTasks) : null;
+    const matchedByTitle =
+      !providedId && action !== 'add' && action !== 'unclear'
+        ? findBestMatchingTask(targetQuery, existingTasks)
+        : null;
+    const matched = providedId
+      ? existingTasks.find((task) => task.id === providedId) ?? null
+      : matchedByTitle;
 
     const scheduledIso =
       typeof obj.scheduledFor === 'string' && !Number.isNaN(Date.parse(obj.scheduledFor))
@@ -141,7 +150,7 @@ function normalizeLlmChanges(rawChanges: unknown[], existingTasks: TaskDto[]): P
       id: `llm_${seq++}`,
       action,
       badge,
-      targetTaskId: matched?.id ?? null,
+      targetTaskId: providedId ?? matched?.id ?? null,
       targetTaskTitle: matched?.title ?? (typeof obj.targetTaskTitle === 'string' ? obj.targetTaskTitle : null),
       title: String(obj.title || matched?.title || 'Untitled task').trim(),
       description: typeof obj.description === 'string' ? obj.description : null,
@@ -165,6 +174,7 @@ function normalizeLlmChanges(rawChanges: unknown[], existingTasks: TaskDto[]): P
             ? offsetFromClock
             : matched?.reminderOffsetMinutes ?? null,
       remindAt,
+      rawText: typeof obj.rawText === 'string' ? obj.rawText : undefined,
       subtasks: Array.isArray(obj.subtasks)
         ? obj.subtasks
             .filter((s): s is { title: string; done?: boolean } => Boolean(s && typeof (s as { title?: unknown }).title === 'string'))
@@ -207,9 +217,15 @@ export async function understandWithLlmProvider(
   }
 
   const systemPrompt = buildSystemPrompt(params.existingTasks, params.timezone);
+  const original = params.originalTranscript?.trim() || params.cleanedTranscript;
+  const userContent = [
+    'Return a JSON array only.',
+    `Normalized transcript:\n${params.cleanedTranscript}`,
+    `Original transcript:\n${original}`
+  ].join('\n\n');
   const base = (params.baseUrl || '').replace(/\/+$/, '');
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), isLocal ? 90_000 : 25_000);
+  const timer = setTimeout(() => controller.abort(), isLocal ? 12_000 : 25_000);
 
   try {
     let rawText = '';
@@ -224,7 +240,7 @@ export async function understandWithLlmProvider(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: params.cleanedTranscript }] }],
+          contents: [{ role: 'user', parts: [{ text: userContent }] }],
           generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
         })
       });
@@ -249,7 +265,7 @@ export async function understandWithLlmProvider(
           max_tokens: 1024,
           temperature: 0.1,
           system: systemPrompt,
-          messages: [{ role: 'user', content: params.cleanedTranscript }]
+          messages: [{ role: 'user', content: userContent }]
         })
       });
       if (!res.ok) {
@@ -274,21 +290,20 @@ export async function understandWithLlmProvider(
               )?.id || params.model
             )
           : params.model;
+      const chatBody: Record<string, unknown> = {
+        model: chatModel,
+        temperature: 0.1,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userContent }
+        ]
+      };
+      if (isLocal) chatBody.format = 'json';
       const res = await fetch(endpoint, {
         method: 'POST',
         signal: controller.signal,
         headers,
-        body: JSON.stringify({
-          model: chatModel,
-          temperature: 0.1,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            {
-              role: 'user',
-              content: `Return JSON only. One card per task they must do. A title is 2 to 4 words, never Okay and never the transcript. The description is one short sentence.\n${params.cleanedTranscript}`
-            }
-          ]
-        })
+        body: JSON.stringify(chatBody)
       });
       if (!res.ok) {
         throw new Error(`Model error (HTTP ${res.status}): ${(await res.text()).slice(0, 160)}`);
@@ -300,7 +315,7 @@ export async function understandWithLlmProvider(
     }
 
     const parsed = parseJsonFromLlmText(rawText);
-    return normalizeLlmChanges(Array.isArray(parsed.changes) ? parsed.changes : [], params.existingTasks);
+    return normalizeLlmChanges(parsed, params.existingTasks);
   } finally {
     clearTimeout(timer);
   }

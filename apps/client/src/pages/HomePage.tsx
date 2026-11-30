@@ -53,6 +53,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const [reviewConflictCount, setReviewConflictCount] = useState(0);
   const [reviewStatusMessage, setReviewStatusMessage] = useState('');
+  const [reviewNotice, setReviewNotice] = useState('');
   const scheduleCheckTimer = useRef<number | null>(null);
   const reviewHeadingRef = useRef<HTMLHeadingElement | null>(null);
   const summaryRef = useRef<HTMLElement | null>(null);
@@ -202,6 +203,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
 
         setReviewCleaned(res.cleanedTranscript);
         setReviewEngine(res.engineUsed);
+        setReviewNotice(res.notice?.message ?? '');
         setReviewChanges(res.changes);
         setReviewCycleCheck(res.cycleCheck);
         setReviewConflictCount(res.summary.conflictCount ?? 0);
@@ -576,6 +578,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
           approving={approving}
           conflictCount={reviewConflictCount}
           statusMessage={reviewStatusMessage}
+          noticeMessage={reviewNotice}
           onUpdateChange={(id, patch) =>
             setReviewChanges((prev) => {
               if (!prev) return null;
@@ -591,6 +594,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
               if (next.length === 0) {
                 setReviewConflictCount(0);
                 setReviewStatusMessage('');
+                setReviewNotice('');
                 return null;
               }
               refreshScheduleCheck(next);
@@ -605,6 +609,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
             setReviewChanges(null);
             setReviewConflictCount(0);
             setReviewStatusMessage('');
+            setReviewNotice('');
             focusSummary(
               `Discarded review. Total tasks ${summary?.totalTasks ?? 0}, total time ${formatDurationMinutes(summary?.totalMinutes ?? 0) || '0m'}`
             );

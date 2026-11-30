@@ -17,6 +17,7 @@ interface ReviewPanelProps {
   approving: boolean;
   conflictCount?: number;
   statusMessage?: string;
+  noticeMessage?: string;
   onUpdateChange: (id: string, patch: Partial<ProposedChange>) => void;
   onRejectChange: (id: string) => void;
   onApproveSingle: (change: ProposedChange) => void;
@@ -131,6 +132,7 @@ export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(func
     approving,
     conflictCount: _conflictCount = 0,
     statusMessage = '',
+    noticeMessage = '',
     onUpdateChange,
     onRejectChange,
     onApproveSingle,
@@ -166,6 +168,11 @@ export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(func
           <p className="text-token-xs text-muted truncate">
             {engineUsed}: {cleanedTranscript}
           </p>
+          {noticeMessage ? (
+            <p role="status" className="text-token-sm text-ink">
+              {noticeMessage}
+            </p>
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-4 text-token-sm tabular-nums shrink-0">

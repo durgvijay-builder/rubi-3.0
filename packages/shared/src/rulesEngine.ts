@@ -147,6 +147,11 @@ export interface UnderstandResponseDto {
   };
   cycleCheck: CycleCheckResult;
   engineUsed: string;
+  /** Set when a local decision model could not be reached. */
+  notice?: {
+    type: 'model_unavailable';
+    message: string;
+  };
 }
 
 const FILLER_PATTERN = /\b(um+|uh+|uhh+|hmm+|err+|like,?|matlab,?|yaar,?|you know,?)\b/gi;
