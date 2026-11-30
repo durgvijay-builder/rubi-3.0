@@ -142,13 +142,19 @@ export function TasksPage(): React.JSX.Element {
     }
   };
 
+  const editTriggerRef = React.useRef<HTMLElement | null>(null);
+
   const openAddDialog = (): void => {
+    editTriggerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setForm(emptyFormState());
     setNewSubtaskTitle('');
     setAddOpen(true);
   };
 
   const openEditSheet = (task: TaskDto): void => {
+    editTriggerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setForm(taskToFormState(task));
     setNewSubtaskTitle('');
     setEditingTask(task);
@@ -440,7 +446,13 @@ export function TasksPage(): React.JSX.Element {
       <Dialog.Root open={addOpen} onOpenChange={setAddOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 bg-ink/30 backdrop-blur-[1px] z-40" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] overflow-y-auto rubi-surface p-6 z-50 space-y-5">
+          <Dialog.Content
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              editTriggerRef.current?.focus();
+            }}
+            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] overflow-y-auto rubi-surface p-6 z-50 space-y-5"
+          >
             <div className="flex items-center justify-between gap-4">
               <Dialog.Title className="text-token-lg text-ink">Add task</Dialog.Title>
               <Dialog.Close asChild>
@@ -473,7 +485,13 @@ export function TasksPage(): React.JSX.Element {
       <Dialog.Root open={Boolean(editingTask)} onOpenChange={(open) => !open && setEditingTask(null)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 bg-ink/30 backdrop-blur-[1px] z-40" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] overflow-y-auto rubi-surface p-6 z-50 space-y-5">
+          <Dialog.Content
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              editTriggerRef.current?.focus();
+            }}
+            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-2rem)] max-w-lg max-h-[90dvh] overflow-y-auto rubi-surface p-6 z-50 space-y-5"
+          >
             <div className="flex items-center justify-between gap-4">
               <Dialog.Title className="text-token-lg text-ink">Edit</Dialog.Title>
               <Dialog.Close asChild>

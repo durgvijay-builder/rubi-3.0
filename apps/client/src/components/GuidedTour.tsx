@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { type AppRoute } from '../hooks/useRoute';
 
@@ -142,11 +142,22 @@ async function waitForElement(selector: string, attempts = 20): Promise<Element 
 export function GuidedTour({ open, onNavigate, onFinish }: GuidedTourProps): React.JSX.Element | null {
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const step = TOUR_STEPS[stepIndex];
 
   useEffect(() => {
-    if (open) setStepIndex(0);
+    if (open) {
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setStepIndex(0);
+      window.setTimeout(() => primaryBtnRef.current?.focus(), 0);
+    } else if (previousFocusRef.current) {
+      previousFocusRef.current.focus();
+      previousFocusRef.current = null;
+    }
   }, [open]);
 
   const measureTarget = useCallback(async () => {
@@ -206,12 +217,33 @@ export function GuidedTour({ open, onNavigate, onFinish }: GuidedTourProps): Rea
       if (e.key === 'Escape') {
         e.preventDefault();
         handleSkip();
-      } else if (e.key === 'ArrowRight') {
+        return;
+      }
+      if (e.key === 'ArrowRight') {
         e.preventDefault();
         handleNext();
-      } else if (e.key === 'ArrowLeft') {
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
         e.preventDefault();
         handleBack();
+        return;
+      }
+      if (e.key !== 'Tab' || !panelRef.current) return;
+      const focusable = Array.from(
+        panelRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => !el.hasAttribute('disabled') && el.tabIndex !== -1);
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -257,6 +289,7 @@ export function GuidedTour({ open, onNavigate, onFinish }: GuidedTourProps): Rea
       )}
 
       <motion.div
+        ref={panelRef}
         key={step.id}
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
@@ -308,6 +341,7 @@ export function GuidedTour({ open, onNavigate, onFinish }: GuidedTourProps): Rea
               Back
             </button>
             <button
+              ref={primaryBtnRef}
               type="button"
               onClick={handleNext}
               className="rubi-btn-primary h-control-sm px-4 text-token-sm"

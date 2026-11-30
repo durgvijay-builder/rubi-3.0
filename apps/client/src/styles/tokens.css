@@ -11,9 +11,9 @@ html[data-theme='light'] {
   --muted: #616d70;
   --hairline: #e3e8e8;
   --hairline-strong: #d1d8da;
-  --accent: #007e70;
+  --accent: #00796b;
   --accent-strong: #00675e;
-  --accent-fill: #009684;
+  --accent-fill: #00796b;
   --on-primary: #ffffff;
   --success: #15803d;
   --error: #c9372c;

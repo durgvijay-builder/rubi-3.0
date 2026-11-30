@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { forwardRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertTriangle, Bell, Check, Clock, Pencil, X } from 'lucide-react';
 import {
@@ -121,22 +121,25 @@ function timeSlotFromIso(iso: string): string {
   return 'Night';
 }
 
-export function ReviewPanel({
-  cleanedTranscript,
-  engineUsed,
-  changes,
-  cycleCheck,
-  approving,
-  conflictCount = 0,
-  statusMessage = '',
-  onUpdateChange,
-  onRejectChange,
-  onApproveSingle,
-  onApproveAll,
-  onDiscardAll,
-  onResolveConflict,
-  onPickCustomTime
-}: ReviewPanelProps): React.JSX.Element {
+export const ReviewPanel = forwardRef<HTMLHeadingElement, ReviewPanelProps>(function ReviewPanel(
+  {
+    cleanedTranscript,
+    engineUsed,
+    changes,
+    cycleCheck,
+    approving,
+    conflictCount: _conflictCount = 0,
+    statusMessage = '',
+    onUpdateChange,
+    onRejectChange,
+    onApproveSingle,
+    onApproveAll,
+    onDiscardAll,
+    onResolveConflict,
+    onPickCustomTime
+  },
+  headingRef
+): React.JSX.Element {
   const [editingId, setEditingId] = useState<string | null>(null);
 
   const [subtaskDraft, setSubtaskDraft] = useState('');
@@ -155,7 +158,9 @@ export function ReviewPanel({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-hairline pb-4">
         <div className="space-y-1 min-w-0">
-          <h2 className="text-token-xl text-ink">Review your changes</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="text-token-xl text-ink outline-none">
+            Review your changes
+          </h2>
           <p className="text-token-xs text-muted truncate">
             {engineUsed}: {cleanedTranscript}
           </p>
@@ -580,4 +585,4 @@ export function ReviewPanel({
       )}
     </section>
   );
-}
+});

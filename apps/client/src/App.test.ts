@@ -2,8 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { MISSING_KEY_MESSAGE, sumOpenEffort } from '@rubi/shared';
 import { resolveTheme } from './context/ThemeContext';
 import { parseRouteFromPath, routeToPath } from './hooks/useRoute';
+import { isTextEntryTarget } from './lib/a11y';
 
 describe('@rubi/client M1 shell, theme, and routing', () => {
+  it('treats form fields as text entry for shortcut suppression', () => {
+    expect(isTextEntryTarget(null)).toBe(false);
+    expect(isTextEntryTarget({ tagName: 'INPUT' } as EventTarget)).toBe(true);
+    expect(isTextEntryTarget({ tagName: 'DIV' } as EventTarget)).toBe(false);
+    expect(isTextEntryTarget({ tagName: 'DIV', isContentEditable: true } as EventTarget)).toBe(
+      true
+    );
+  });
+
   it('sums open effort for Total time figures', () => {
     expect(
       sumOpenEffort([

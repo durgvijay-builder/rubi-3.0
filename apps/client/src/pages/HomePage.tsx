@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, Check, Clock, Mic, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -25,6 +25,7 @@ import {
 import { useVoiceCapture } from '../hooks/useVoiceCapture';
 import { DataRegion, type RegionState } from '../components/DataRegion';
 import { ReviewPanel } from '../components/ReviewPanel';
+import { isTextEntryTarget } from '../lib/a11y';
 
 interface HomePageProps {
   onNavigate: (next: AppRoute) => void;
@@ -52,7 +53,10 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const [reviewConflictCount, setReviewConflictCount] = useState(0);
   const [reviewStatusMessage, setReviewStatusMessage] = useState('');
-  const scheduleCheckTimer = React.useRef<number | null>(null);
+  const scheduleCheckTimer = useRef<number | null>(null);
+  const reviewHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const summaryRef = useRef<HTMLElement | null>(null);
+  const hadReviewRef = useRef(false);
 
   const refreshScheduleCheck = useCallback((nextChanges: ProposedChange[]) => {
     if (scheduleCheckTimer.current != null) {
@@ -124,6 +128,18 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (reviewChanges !== null && !hadReviewRef.current) {
+      reviewHeadingRef.current?.focus();
+    }
+    hadReviewRef.current = reviewChanges !== null;
+  }, [reviewChanges]);
+
+  const focusSummary = useCallback((announcement: string) => {
+    summaryRef.current?.focus();
+    setLiveAnnouncement(announcement);
+  }, []);
 
   const runUnderstanding = useCallback(
     async (text: string, confidence: number | null) => {
@@ -217,7 +233,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
     void runUnderstanding(capturedText, conf);
   });
 
-  const handleMicToggle = (): void => {
+  const handleMicToggle = useCallback((): void => {
     setUnderstandError(null);
     setUnderstandMissingKey(false);
     if (voice.phase === 'listening') {
@@ -226,7 +242,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
     }
     const activeStt = modelsOverview?.activeStt ?? null;
     void voice.startListening(activeStt, activeStt?.language ?? 'hinglish');
-  };
+  }, [modelsOverview?.activeStt, voice]);
 
   const handleApproveChanges = async (toApprove: ProposedChange[]): Promise<void> => {
     if (toApprove.length === 0) return;
@@ -249,6 +265,9 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
       if (toApprove.length === (reviewChanges?.length ?? 0)) {
         voice.setTranscript('');
       }
+      focusSummary(
+        `Saved ${res.appliedCount} change${res.appliedCount === 1 ? '' : 's'}. Total tasks ${res.summary.totalTasks}, total time ${formatDurationMinutes(res.summary.totalMinutes) || '0m'}`
+      );
       if (res.undoId) {
         const currentUndoId = res.undoId;
         setPendingUndo({ id: currentUndoId, count: res.appliedCount });
@@ -286,6 +305,31 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
       toast.error((err as Error).message);
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (isTextEntryTarget(e.target)) return;
+      if (e.altKey && (e.key === 'm' || e.key === 'M')) {
+        e.preventDefault();
+        handleMicToggle();
+        return;
+      }
+      if (
+        e.altKey &&
+        e.key === 'Enter' &&
+        reviewChanges &&
+        reviewChanges.length > 0 &&
+        !approving &&
+        !reviewCycleCheck.hasCycle &&
+        !reviewChanges.some((change) => change.needsChoice)
+      ) {
+        e.preventDefault();
+        void handleApproveChanges(reviewChanges);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   const formattedElapsed = `${String(Math.floor(voice.elapsedSeconds / 60)).padStart(2, '0')}:${String(
     voice.elapsedSeconds % 60
@@ -344,7 +388,8 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
                   type="button"
                   onClick={handleMicToggle}
                   disabled={voice.phase === 'transcribing' || voice.phase === 'understanding'}
-                  aria-label={voice.phase === 'listening' ? 'Stop' : 'Ready'}
+                  aria-label={voice.phase === 'listening' ? 'Stop recording' : 'Start recording'}
+                  aria-pressed={voice.phase === 'listening'}
                   className="rubi-btn-primary relative z-10 h-control-lg w-control-lg rounded-full inline-flex items-center justify-center"
                 >
                   {voice.phase === 'listening' ? (
@@ -491,6 +536,13 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
         className="absolute w-px h-px p-0 -m-px overflow-hidden whitespace-nowrap border-0"
         style={{ clip: 'rect(0, 0, 0, 0)' }}
       >
+        {voice.phase === 'listening'
+          ? 'Listening…'
+          : voice.phase === 'transcribing'
+            ? 'Transcribing…'
+            : voice.phase === 'understanding'
+              ? 'Understanding…'
+              : null}
         {liveAnnouncement}
       </div>
 
@@ -516,6 +568,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
       {/* Review Screen (Mandatory Approval Gate — Rule 5) */}
       {reviewChanges !== null && (
         <ReviewPanel
+          ref={reviewHeadingRef}
           cleanedTranscript={reviewCleaned}
           engineUsed={reviewEngine}
           changes={reviewChanges}
@@ -550,6 +603,9 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
             setReviewChanges(null);
             setReviewConflictCount(0);
             setReviewStatusMessage('');
+            focusSummary(
+              `Discarded review. Total tasks ${summary?.totalTasks ?? 0}, total time ${formatDurationMinutes(summary?.totalMinutes ?? 0) || '0m'}`
+            );
           }}
           onResolveConflict={(id, resolution, patch) => {
             setReviewChanges((prev) => {
@@ -594,9 +650,11 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
 
       {/* Summary Figures */}
       <section
+        ref={summaryRef}
+        tabIndex={-1}
         aria-label="Summary"
         data-tour="home-summary"
-        className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-y border-hairline py-5"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-y border-hairline py-5 outline-none"
       >
         <div className="space-y-1">
           <p className="text-token-xs text-muted">Total tasks</p>
@@ -751,6 +809,7 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
                     <button
                       type="button"
                       onClick={() => void handleDismissReminder(rem.id)}
+                      aria-label={`Dismiss reminder for ${rem.taskTitle ?? 'task'}`}
                       className="text-token-xs text-muted hover:text-ink whitespace-nowrap"
                     >
                       Dismiss

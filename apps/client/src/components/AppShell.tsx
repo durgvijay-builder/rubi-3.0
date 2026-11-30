@@ -100,7 +100,7 @@ export function AppShell({ route, onNavigate, children }: AppShellProps): React.
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
         <div id="mobile-navigation" className="lg:hidden border-b border-hairline bg-canvas-soft px-4 py-3 space-y-3">
-          <nav aria-label="Main navigation" className="space-y-1">
+          <nav aria-label="Mobile navigation" className="space-y-1">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = route === item.id;
