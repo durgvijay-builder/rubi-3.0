@@ -6,7 +6,8 @@ import {
   resolveHinglishDateTime,
   roundToNearest15Minutes,
   routeVoiceIntent,
-  type CycleCheckResult
+  type CycleCheckResult,
+  type VoiceIntentType
 } from './index.js';
 import {
   TaskPrioritySchema,
@@ -19,7 +20,14 @@ export interface DictionaryWord {
   replacement: string;
 }
 
-export const ProposedActionSchema = z.enum(['add', 'reschedule', 'update', 'delete']);
+export const ProposedActionSchema = z.enum([
+  'add',
+  'reschedule',
+  'update',
+  'delete',
+  'remind',
+  'complete'
+]);
 export type ProposedAction = z.infer<typeof ProposedActionSchema>;
 
 export const ClearableFieldSchema = z.enum([
@@ -30,10 +38,25 @@ export const ClearableFieldSchema = z.enum([
   'description'
 ]);
 
+export const EditKindSchema = z.enum([
+  'time',
+  'date',
+  'datetime',
+  'shift',
+  'next_day',
+  'next_week',
+  'next_free_slot',
+  'priority',
+  'reminder',
+  'effort',
+  'status',
+  'title'
+]);
+
 export const ProposedChangeSchema = z.object({
   id: z.string(),
   action: ProposedActionSchema,
-  badge: z.enum(['New', 'Moved', 'Removed']),
+  badge: z.enum(['New', 'Moved', 'Removed', 'Reminder', 'Done', 'Priority', 'Choose']),
   targetTaskId: z.string().nullable().optional(),
   targetTaskTitle: z.string().nullable().optional(),
   title: z.string().trim().min(1).max(200),
@@ -50,7 +73,47 @@ export const ProposedChangeSchema = z.object({
   status: z.enum(['todo', 'done']).optional(),
   reason: z.string().optional(),
   /** When set, null for that field means "clear" on approve; otherwise null means leave unchanged. */
-  clearFields: z.array(ClearableFieldSchema).optional()
+  clearFields: z.array(ClearableFieldSchema).optional(),
+  editKind: EditKindSchema.optional(),
+  previous: z
+    .object({
+      scheduledFor: z.string().nullable().optional(),
+      deadline: z.string().nullable().optional(),
+      priority: TaskPrioritySchema.optional(),
+      reminderOffsetMinutes: z.number().nullable().optional(),
+      status: z.string().optional()
+    })
+    .optional(),
+  needsChoice: z
+    .object({
+      reason: z.literal('ambiguous_target'),
+      query: z.string(),
+      candidates: z
+        .array(
+          z.object({
+            id: z.string(),
+            title: z.string(),
+            scheduledFor: z.string().nullable()
+          })
+        )
+        .max(3)
+    })
+    .optional(),
+  conflicts: z
+    .array(
+      z.object({
+        kind: z.enum(['overlap', 'dependency_order']),
+        withTaskId: z.string().nullable(),
+        withChangeId: z.string().nullable(),
+        withTitle: z.string(),
+        withStart: z.string(),
+        withEnd: z.string(),
+        overlapMinutes: z.number()
+      })
+    )
+    .optional(),
+  suggestedStart: z.string().nullable().optional(),
+  resolution: z.enum(['keep_both', 'shift_next_free', 'custom']).optional()
 });
 
 export type ProposedChange = z.infer<typeof ProposedChangeSchema>;
@@ -59,7 +122,11 @@ export interface UnderstandResponseDto {
   rawTranscript: string;
   cleanedTranscript: string;
   changes: ProposedChange[];
-  commandAction?: { type: 'show_tasks' | 'none'; message: string };
+  commandAction?: {
+    type: 'show_tasks' | 'undo' | 'next_task' | 'none';
+    message: string;
+    taskId?: string;
+  };
   summary: {
     totalTasks: number;
     totalMinutes: number;
@@ -1054,6 +1121,326 @@ export function limitEffortToSpokenWords(changes: ProposedChange[], transcript: 
   });
 }
 
+const DEFAULT_DURATION_MIN = 30;
+const IST_OFFSET_MIN = 330;
+const WORK_START_MIN = 8 * 60;
+const WORK_END_MIN = 22 * 60;
+
+type CommandAction = NonNullable<UnderstandResponseDto['commandAction']>;
+
+const PRONOUN_PATTERN = /\b(it|that|usko|use|uska|uski|iska|iski)\b/i;
+
+function snapshotPrevious(task: TaskDto): NonNullable<ProposedChange['previous']> {
+  return {
+    scheduledFor: task.scheduledFor ?? null,
+    deadline: task.deadline ?? null,
+    priority: task.priority,
+    reminderOffsetMinutes: task.reminderOffsetMinutes ?? null,
+    status: task.status
+  };
+}
+
+function clauseWithPronounTarget(clause: string, lastTarget: TaskDto | null): string {
+  if (!lastTarget || !PRONOUN_PATTERN.test(clause)) return clause;
+  return `${lastTarget.title} ${clause}`;
+}
+
+function isBareCancelClause(clause: string): boolean {
+  return /^\s*(cancel karo|cancel|nahi)\s*$/i.test(clause.trim());
+}
+
+function taskNotFoundMessage(query: string): CommandAction {
+  return { type: 'none', message: `I couldn't find a task called "${query}".` };
+}
+
+function shouldReportMissingTask(clause: string, existingTasks: TaskDto[]): boolean {
+  if (clauseAsksForTask(clause, existingTasks)) return false;
+  if (spokenTaskTitle(clause)) return false;
+  if (parseSubtaskRequest(clause)) return false;
+  if (clause.split(/\s+/).length > 22) return false;
+  return true;
+}
+
+function pickNextUpcomingTask(tasks: TaskDto[], referenceDate: Date): TaskDto | null {
+  const now = referenceDate.getTime();
+  const todos = tasks.filter((t) => t.status === 'todo' && t.scheduledFor);
+  todos.sort((a, b) => {
+    const da = Date.parse(a.scheduledFor ?? '');
+    const db = Date.parse(b.scheduledFor ?? '');
+    if (da !== db) return da - db;
+    const rank: Record<TaskPriority, number> = { urgent: 0, high: 1, medium: 2, low: 3 };
+    return rank[a.priority] - rank[b.priority];
+  });
+  return todos.find((t) => Date.parse(t.scheduledFor ?? '') >= now) ?? todos[0] ?? null;
+}
+
+function formatTaskClock(iso: string): string {
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  }).format(new Date(iso));
+}
+
+function chooseCard(
+  action: ProposedAction,
+  clause: string,
+  candidates: TaskDto[],
+  seq: number
+): ProposedChange {
+  return {
+    id: `chg_${seq}`,
+    action,
+    badge: 'Choose',
+    title: cleanTitle(clause),
+    priority: 'medium',
+    subtasks: [],
+    dependencyIds: [],
+    reason: clause,
+    needsChoice: {
+      reason: 'ambiguous_target',
+      query: clause,
+      candidates: candidates.map((t) => ({
+        id: t.id,
+        title: t.title,
+        scheduledFor: t.scheduledFor ?? null
+      }))
+    }
+  };
+}
+
+function extractShiftDeltaMinutes(clause: string): number | null {
+  const hourPush = clause.match(
+    /\b(?:push|delay)\b.+?\bby\s+(?:one|an?\s+)?(\d+(?:\.\d+)?|half|aadha|ek|one|do|two)\s*(?:hours?|hrs?|ghante|ghanta)\b/i
+  );
+  if (hourPush) {
+    const val = parseNumberWord(hourPush[1]) ?? (/\b(one|an?)\b/i.test(hourPush[1]) ? 1 : null);
+    if (val != null) return Math.round(val * 60);
+  }
+  const hinglishHour = clause.match(
+    /\b(\d+|ek|one|do|two)\s*(?:ghante|ghanta)\s+(?:aage|baad)\b/i
+  );
+  if (hinglishHour) {
+    const val = parseNumberWord(hinglishHour[1]);
+    if (val != null) return Math.round(val * 60);
+  }
+  const minPush = clause.match(
+    /\b(?:push|delay)\b.+?\bby\s+(\d+)\s*(?:minutes?|mins?|min)\b/i
+  );
+  if (minPush) return parseInt(minPush[1], 10);
+  const hinglishMin = clause.match(/\b(\d+)\s*(?:minute|min|minutes)\s+(?:aage|baad)\b/i);
+  if (hinglishMin) return parseInt(hinglishMin[1], 10);
+  if (/\b(?:push|delay)\b.+?\bby\s+one\s+hour\b/i.test(clause)) return 60;
+  if (/\bone\s+hour\b/i.test(clause) && /\b(push|aage|delay)\b/i.test(clause)) return 60;
+  return null;
+}
+
+function isNextDayClause(clause: string): boolean {
+  if (!/\b(next day|tomorrow|agle din|ko agle din|postpone)\b/i.test(clause)) return false;
+  if (/\b\d{1,2}:\d{2}\b/.test(clause)) return false;
+  if (/\b\d{1,2}\s*(?:am|pm|baje)\b/i.test(clause)) return false;
+  if (
+    /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(?:am|pm|baje)\b/i.test(
+      clause
+    )
+  ) {
+    return false;
+  }
+  if (/\b\d{1,2}\s*baje\b/i.test(clause)) return false;
+  return true;
+}
+
+function isNextWeekClause(clause: string): boolean {
+  return /\b(next week|agle hafte)\b/i.test(clause);
+}
+
+function isNextFreeSlotClause(clause: string): boolean {
+  return /\b(next free slot|next slot|khali time)\b/i.test(clause);
+}
+
+function istMinuteOfDay(utcMs: number): number {
+  return ((utcMs / 60_000 + IST_OFFSET_MIN) % 1440 + 1440) % 1440;
+}
+
+function roundUpTo15MinutesMs(utcMs: number): number {
+  return roundToNearest15Minutes(new Date(utcMs)).getTime();
+}
+
+function taskIntervalEnd(task: TaskDto): number {
+  if (!task.scheduledFor) return referenceDateNowFallback();
+  const start = Date.parse(task.scheduledFor);
+  const duration = (task.effortMinutes ?? DEFAULT_DURATION_MIN) * 60_000;
+  return start + duration;
+}
+
+let referenceDateNowFallback = () => Date.now();
+
+function busyIntervals(tasks: TaskDto[], skipId: string): Array<{ start: number; end: number }> {
+  const busy: Array<{ start: number; end: number }> = [];
+  for (const task of tasks) {
+    if (task.id === skipId || task.status !== 'todo' || !task.scheduledFor) continue;
+    const start = Date.parse(task.scheduledFor);
+    const end = start + (task.effortMinutes ?? DEFAULT_DURATION_MIN) * 60_000;
+    busy.push({ start, end });
+  }
+  busy.sort((a, b) => a.start - b.start);
+  return busy;
+}
+
+function nextFreeSlotForTask(
+  task: TaskDto,
+  tasks: TaskDto[],
+  referenceDate: Date
+): string | null {
+  const duration = (task.effortMinutes ?? DEFAULT_DURATION_MIN) * 60_000;
+  let t = roundUpTo15MinutesMs(Math.max(taskIntervalEnd(task), referenceDate.getTime()));
+  const limit = t + 7 * 24 * 60 * 60_000;
+  const busy = busyIntervals(tasks, task.id);
+
+  while (t < limit) {
+    let mod = istMinuteOfDay(t);
+    if (mod < WORK_START_MIN) {
+      const dayStart = t - mod * 60_000 + WORK_START_MIN * 60_000;
+      t = roundUpTo15MinutesMs(dayStart);
+      mod = istMinuteOfDay(t);
+    }
+    if (mod + duration / 60_000 > WORK_END_MIN) {
+      const nextDay = t - mod * 60_000 + 24 * 60 * 60_000 + WORK_START_MIN * 60_000;
+      t = roundUpTo15MinutesMs(nextDay);
+      continue;
+    }
+    const end = t + duration;
+    const clash = busy.some((b) => b.start < end && t < b.end);
+    if (!clash) return new Date(t).toISOString();
+    const latest = busy.filter((b) => b.start < end && t < b.end).map((b) => b.end);
+    t = roundUpTo15MinutesMs(Math.max(...latest, t + 15 * 60_000));
+  }
+  return null;
+}
+
+function splitDeleteTargets(clause: string, tasks: TaskDto[]): string[] | null {
+  if (!/\b(delete|remove|hata do|hata dena|cancel kar do|mat karo)\b/i.test(clause)) return null;
+  const parts = clause
+    .split(/\s+(?:and|aur)\s+|,\s+/i)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 2);
+  if (parts.length < 2) return null;
+  const matched = parts.filter((part) => matchTask(part, tasks).kind === 'match');
+  return matched.length >= 2 ? matched : null;
+}
+
+function slotLabelForIso(iso: string): string {
+  const istMin = istMinuteOfDay(Date.parse(iso));
+  const hour = Math.floor(istMin / 60);
+  if (hour < 12) return 'Morning';
+  if (hour < 17) return 'Afternoon';
+  if (hour < 20) return 'Evening';
+  return 'Night';
+}
+
+function inferRescheduleEditKind(
+  clause: string,
+  task: Pick<TaskDto, 'scheduledFor'>,
+  resolvedIso: string
+): z.infer<typeof EditKindSchema> {
+  const hasClock = clauseHasClockOrAnchor(clause);
+  const hasDay = clauseHasDayCue(clause);
+  if (hasClock && hasDay) return 'datetime';
+  if (hasClock && !hasDay) return 'time';
+  if (!hasClock && hasDay) return 'date';
+  if (!task.scheduledFor) return 'datetime';
+  const before = Date.parse(task.scheduledFor);
+  const after = Date.parse(resolvedIso);
+  return new Date(before).getUTCDate() !== new Date(after).getUTCDate() ? 'date' : 'time';
+}
+
+const RESCHEDULE_TIME_CUE =
+  /\b(?:tomorrow|today|kal|parso|aaj|monday|tuesday|wednesday|thursday|friday|saturday|sunday|shukravar|somvar|\d{1,2}(?::\d{2})?\s*(?:am|pm|baje))\b/i;
+
+function isAbsoluteRescheduleClause(clause: string): boolean {
+  if (/\breschedule\b/i.test(clause)) return true;
+  if (/\bchange\b[\s\S]{0,80}\btime to\b/i.test(clause)) return true;
+  if (
+    /\bko\s+.+\s+(?:\d{1,2}(?::\d{2})?\s*(?:am|pm|baje)?\s+)?kar do\b/i.test(clause) &&
+    DATE_CUE.test(clause)
+  ) {
+    return true;
+  }
+  if (/\bshift kar do\b/i.test(clause) && DATE_CUE.test(clause)) return true;
+  if (
+    /\bmove\s+(?:the\s+)?[a-z0-9][\w\s]{1,48}\s+to\s+/i.test(clause) &&
+    DATE_CUE.test(clause)
+  ) {
+    const afterTo = clause.split(/\bto\s+/i).slice(1).join(' to ');
+    return RESCHEDULE_TIME_CUE.test(afterTo);
+  }
+  return false;
+}
+
+function classifyOrderedClauseIntent(clause: string, existingTasks: TaskDto[]): VoiceIntentType {
+  const clean = clause.trim().toLowerCase();
+  if (!clean) return 'add';
+  if (
+    /\b(show tasks|list tasks|what'?s today|tasks dikhao|aaj ke tasks|kya kaam hai)\b/i.test(clean)
+  ) {
+    return 'command_show';
+  }
+  if (/\b(undo|undo that|undo last change|revert|undo karo|wapas karo|pichla hatao)\b/i.test(clean)) {
+    return 'command_undo';
+  }
+  if (
+    /\b(next task|what'?s next|move to next task|^next$|agla task|ab kya hai|aage kya hai)\b/i.test(
+      clean
+    )
+  ) {
+    return 'command_next';
+  }
+  if (routeVoiceIntent(clause) === 'command_done') return 'command_done';
+  if (routeVoiceIntent(clause) === 'delete') return 'delete';
+  const targetProbe = matchTask(clause, existingTasks);
+  if (
+    (hasReminderCue(clause) ||
+      /\b(set a reminder for|remind me about)\b/i.test(clause) ||
+      /\b\d+\s*(?:minute|min|minutes)\s+(?:pehle|pahle|before)\b/i.test(clause)) &&
+    !/\bremind me to\b/i.test(clause) &&
+    !/\b(add|create|schedule|new task)\b/i.test(clause) &&
+    targetProbe.kind === 'match'
+  ) {
+    return 'remind';
+  }
+  if (routeVoiceIntent(clause) === 'priority') {
+    const match = matchTask(clause, existingTasks);
+    if (match.kind === 'match') return 'priority';
+    if (spokenTaskTitle(clause) && DATE_CUE.test(clause)) return 'add';
+    if (clauseAsksForTask(clause, existingTasks)) return 'add';
+    return 'priority';
+  }
+  if (extractShiftDeltaMinutes(clause) != null) return 'shift';
+  if (isNextFreeSlotClause(clause)) return 'reschedule';
+  if (isNextWeekClause(clause) || isNextDayClause(clause)) return 'reschedule';
+  if (routeVoiceIntent(clause) === 'reschedule' || (DATE_CUE.test(clause) && isAbsoluteRescheduleClause(clause))) {
+    return 'reschedule';
+  }
+  if (targetProbe.kind === 'match' && DATE_CUE.test(clause) && isAbsoluteRescheduleClause(clause)) {
+    return 'reschedule';
+  }
+  if (/\b(will take|change .+ to)\b/i.test(clause) && extractEffortMinutes(clause) != null) {
+    return 'update';
+  }
+  if (/\bdo ghante ka\b/i.test(clause)) return 'update';
+  return 'add';
+}
+
+function resolveEditTarget(
+  clause: string,
+  tasks: TaskDto[],
+  lastTarget: TaskDto | null
+): MatchTaskResult {
+  const expanded = clauseWithPronounTarget(clause, lastTarget);
+  return matchTask(expanded, tasks);
+}
+
 /**
  * Deterministic built-in Rules engine for English, Hindi, and Hinglish task understanding.
  * Works 100% offline with zero API keys.
@@ -1062,9 +1449,14 @@ export function extractProposedChangesWithRules(
   cleanedTranscript: string,
   existingTasks: TaskDto[],
   referenceDate: Date = new Date()
-): { changes: ProposedChange[]; commandAction?: { type: 'show_tasks' | 'none'; message: string } } {
+): { changes: ProposedChange[]; commandAction?: CommandAction } {
+  referenceDateNowFallback = () => referenceDate.getTime();
   const trimmed = cleanedTranscript.trim();
   if (!trimmed) return { changes: [] };
+
+  if (isBareCancelClause(trimmed)) {
+    return { changes: [], commandAction: { type: 'none', message: 'Nothing changed.' } };
+  }
 
   const singleIntent = routeVoiceIntent(trimmed);
   if (singleIntent === 'command_show' && !trimmed.includes('.')) {
@@ -1073,19 +1465,457 @@ export function extractProposedChangesWithRules(
       commandAction: { type: 'show_tasks', message: 'Showing your tasks.' }
     };
   }
+  if (singleIntent === 'command_undo' && !trimmed.includes('.')) {
+    return { changes: [], commandAction: { type: 'undo', message: 'Undo requested.' } };
+  }
+  if (singleIntent === 'command_next' && !trimmed.includes('.')) {
+    const next = pickNextUpcomingTask(existingTasks, referenceDate);
+    if (!next?.scheduledFor) {
+      return { changes: [], commandAction: { type: 'none', message: 'No upcoming tasks found.' } };
+    }
+    return {
+      changes: [],
+      commandAction: {
+        type: 'next_task',
+        message: `Next up: ${next.title} at ${formatTaskClock(next.scheduledFor)}`,
+        taskId: next.id
+      }
+    };
+  }
 
   const clauses = splitHinglishClauses(trimmed);
 
   const changes: ProposedChange[] = [];
   let seq = 1;
+  let lastTarget: TaskDto | null = null;
+  let commandAction: CommandAction | undefined;
 
   for (const clause of clauses) {
+    if (isBareCancelClause(clause)) {
+      commandAction = { type: 'none', message: 'Nothing changed.' };
+      continue;
+    }
+
+    const orderedIntent = classifyOrderedClauseIntent(clause, existingTasks);
+    if (orderedIntent === 'command_show') {
+      commandAction = { type: 'show_tasks', message: 'Showing your tasks.' };
+      continue;
+    }
+    if (orderedIntent === 'command_undo') {
+      commandAction = { type: 'undo', message: 'Undo requested.' };
+      continue;
+    }
+    if (orderedIntent === 'command_next') {
+      const next = pickNextUpcomingTask(existingTasks, referenceDate);
+      if (next?.scheduledFor) {
+        commandAction = {
+          type: 'next_task',
+          message: `Next up: ${next.title} at ${formatTaskClock(next.scheduledFor)}`,
+          taskId: next.id
+        };
+      } else {
+        commandAction = { type: 'none', message: 'No upcoming tasks found.' };
+      }
+      continue;
+    }
+
+    const deleteParts = splitDeleteTargets(clause, existingTasks);
+    if (orderedIntent === 'delete' && deleteParts) {
+      for (const part of deleteParts) {
+        const matched = resolveEditTarget(part, existingTasks, lastTarget);
+        if (matched.kind === 'match') {
+          const target = matched.task;
+          changes.push({
+            id: `chg_${seq++}`,
+            action: 'delete',
+            badge: 'Removed',
+            targetTaskId: target.id,
+            targetTaskTitle: target.title,
+            title: target.title,
+            description: target.description,
+            priority: target.priority,
+            effortMinutes: target.effortMinutes,
+            timeSlot: target.timeSlot,
+            scheduledFor: target.scheduledFor,
+            deadline: target.deadline,
+            reminderOffsetMinutes: target.reminderOffsetMinutes,
+            subtasks: [],
+            dependencyIds: [],
+            previous: snapshotPrevious(target),
+            reason: part
+          });
+          lastTarget = target;
+        }
+      }
+      continue;
+    }
+
+    if (orderedIntent === 'delete') {
+      const matched = resolveEditTarget(clause, existingTasks, lastTarget);
+      if (matched.kind === 'ambiguous') {
+        changes.push(chooseCard('delete', clause, matched.candidates, seq++));
+        continue;
+      }
+      if (matched.kind === 'match') {
+        const target = matched.task;
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'delete',
+          badge: 'Removed',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: target.priority,
+          effortMinutes: target.effortMinutes,
+          timeSlot: target.timeSlot,
+          scheduledFor: target.scheduledFor,
+          deadline: target.deadline,
+          reminderOffsetMinutes: target.reminderOffsetMinutes,
+          subtasks: [],
+          dependencyIds: [],
+          previous: snapshotPrevious(target),
+          reason: clause
+        });
+        lastTarget = target;
+        continue;
+      }
+      if (shouldReportMissingTask(clause, existingTasks)) {
+        commandAction = taskNotFoundMessage(cleanTitle(clause));
+        continue;
+      }
+    }
+
+    if (orderedIntent === 'command_done') {
+      const matched = resolveEditTarget(clause, existingTasks, lastTarget);
+      if (matched.kind === 'ambiguous') {
+        changes.push(chooseCard('complete', clause, matched.candidates, seq++));
+        continue;
+      }
+      if (matched.kind === 'match') {
+        const target = matched.task;
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'complete',
+          badge: 'Done',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: target.priority,
+          effortMinutes: target.effortMinutes,
+          timeSlot: target.timeSlot,
+          scheduledFor: target.scheduledFor,
+          deadline: target.deadline,
+          reminderOffsetMinutes: target.reminderOffsetMinutes,
+          status: 'done',
+          subtasks: target.subtasks.map((s) => ({ title: s.title, done: true })),
+          dependencyIds: target.dependencyIds,
+          editKind: 'status',
+          previous: snapshotPrevious(target),
+          reason: clause
+        });
+        lastTarget = target;
+        continue;
+      }
+      if (shouldReportMissingTask(clause, existingTasks)) {
+        commandAction = taskNotFoundMessage(cleanTitle(clause));
+        continue;
+      }
+    }
+
+    if (orderedIntent === 'remind') {
+      const matched = resolveEditTarget(clause, existingTasks, lastTarget);
+      if (matched.kind === 'ambiguous') {
+        changes.push(chooseCard('remind', clause, matched.candidates, seq++));
+        continue;
+      }
+      if (matched.kind === 'match') {
+        const target = matched.task;
+        const base: ProposedChange = {
+          id: `chg_${seq}`,
+          action: 'remind',
+          badge: 'Reminder',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: target.priority,
+          effortMinutes: target.effortMinutes,
+          timeSlot: target.timeSlot,
+          scheduledFor: target.scheduledFor,
+          deadline: target.deadline,
+          reminderOffsetMinutes: target.reminderOffsetMinutes,
+          subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
+          dependencyIds: target.dependencyIds,
+          editKind: 'reminder',
+          previous: snapshotPrevious(target),
+          reason: clause
+        };
+        changes.push(withReminder({ ...base, id: `chg_${seq++}` }, clause, referenceDate));
+        lastTarget = target;
+        continue;
+      }
+      if (PRONOUN_PATTERN.test(clause) && !lastTarget) {
+        commandAction = taskNotFoundMessage(cleanTitle(clause));
+        continue;
+      }
+    }
+
+    if (orderedIntent === 'priority') {
+      const matched = resolveEditTarget(clause, existingTasks, lastTarget);
+      if (matched.kind === 'ambiguous') {
+        changes.push(chooseCard('update', clause, matched.candidates, seq++));
+        continue;
+      }
+      if (matched.kind === 'match') {
+        const target = matched.task;
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'update',
+          badge: 'Priority',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: extractPriority(clause),
+          effortMinutes: target.effortMinutes,
+          timeSlot: target.timeSlot,
+          scheduledFor: target.scheduledFor,
+          deadline: target.deadline,
+          reminderOffsetMinutes: target.reminderOffsetMinutes,
+          subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
+          dependencyIds: target.dependencyIds,
+          editKind: 'priority',
+          previous: snapshotPrevious(target),
+          reason: clause
+        });
+        lastTarget = target;
+        continue;
+      }
+      const last = changes.filter((item) => item.action !== 'delete').at(-1);
+      if (last) {
+        last.priority = extractPriority(clause);
+        last.badge = last.badge === 'New' ? last.badge : 'Priority';
+        last.editKind = 'priority';
+        continue;
+      }
+      if (shouldReportMissingTask(clause, existingTasks)) {
+        commandAction = taskNotFoundMessage(cleanTitle(clause));
+        continue;
+      }
+    }
+
+    if (orderedIntent === 'shift') {
+      const matched = resolveEditTarget(clause, existingTasks, lastTarget);
+      if (matched.kind === 'ambiguous') {
+        changes.push(chooseCard('reschedule', clause, matched.candidates, seq++));
+        continue;
+      }
+      if (matched.kind === 'match') {
+        const target = matched.task;
+        const delta = extractShiftDeltaMinutes(clause) ?? 60;
+        const base = target.scheduledFor ? Date.parse(target.scheduledFor) : referenceDate.getTime();
+        const shifted = new Date(base + delta * 60_000).toISOString();
+        const slot = slotLabelForIso(shifted);
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'reschedule',
+          badge: 'Moved',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: target.priority,
+          effortMinutes: target.effortMinutes,
+          timeSlot: slot,
+          scheduledFor: shifted,
+          deadline: target.deadline,
+          reminderOffsetMinutes: target.reminderOffsetMinutes,
+          subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
+          dependencyIds: target.dependencyIds,
+          editKind: 'shift',
+          previous: snapshotPrevious(target),
+          reason: clause
+        });
+        lastTarget = target;
+        continue;
+      }
+      if (shouldReportMissingTask(clause, existingTasks)) {
+        commandAction = taskNotFoundMessage(cleanTitle(clause));
+        continue;
+      }
+    }
+
+    if (orderedIntent === 'reschedule' && isNextFreeSlotClause(clause)) {
+      const matched = resolveEditTarget(clause, existingTasks, lastTarget);
+      if (matched.kind === 'ambiguous') {
+        changes.push(chooseCard('reschedule', clause, matched.candidates, seq++));
+        continue;
+      }
+      if (matched.kind === 'match') {
+        const target = matched.task;
+        const suggested = nextFreeSlotForTask(target, existingTasks, referenceDate);
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'reschedule',
+          badge: 'Moved',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: target.priority,
+          effortMinutes: target.effortMinutes,
+          timeSlot: target.timeSlot,
+          scheduledFor: suggested ?? target.scheduledFor,
+          deadline: target.deadline,
+          reminderOffsetMinutes: target.reminderOffsetMinutes,
+          subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
+          dependencyIds: target.dependencyIds,
+          editKind: 'next_free_slot',
+          suggestedStart: suggested,
+          previous: snapshotPrevious(target),
+          reason: suggested
+            ? clause
+            : `${clause}. Free-slot search arrives in Phase 3`
+        });
+        lastTarget = target;
+        continue;
+      }
+      if (shouldReportMissingTask(clause, existingTasks)) {
+        commandAction = taskNotFoundMessage(cleanTitle(clause));
+        continue;
+      }
+    }
+
+    if (
+      orderedIntent === 'reschedule' &&
+      (isNextDayClause(clause) || isNextWeekClause(clause)) &&
+      routeVoiceIntent(clause) !== 'shift'
+    ) {
+      const matched = resolveEditTarget(clause, existingTasks, lastTarget);
+      if (matched.kind === 'ambiguous') {
+        changes.push(chooseCard('reschedule', clause, matched.candidates, seq++));
+        continue;
+      }
+      if (matched.kind === 'match') {
+        const target = matched.task;
+        const base = target.scheduledFor
+          ? new Date(target.scheduledFor)
+          : new Date(referenceDate.getTime());
+        const shifted = new Date(base.getTime());
+        shifted.setDate(shifted.getDate() + (isNextWeekClause(clause) ? 7 : 1));
+        const iso = shifted.toISOString();
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'reschedule',
+          badge: 'Moved',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: target.priority,
+          effortMinutes: target.effortMinutes,
+          timeSlot: target.timeSlot ?? slotLabelForIso(iso),
+          scheduledFor: iso,
+          deadline: target.deadline,
+          reminderOffsetMinutes: target.reminderOffsetMinutes,
+          subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
+          dependencyIds: target.dependencyIds,
+          editKind: isNextWeekClause(clause) ? 'next_week' : 'next_day',
+          previous: snapshotPrevious(target),
+          reason: clause
+        });
+        lastTarget = target;
+        continue;
+      }
+      if (shouldReportMissingTask(clause, existingTasks)) {
+        commandAction = taskNotFoundMessage(cleanTitle(clause));
+        continue;
+      }
+    }
+
+    if (orderedIntent === 'reschedule') {
+      const matched = resolveEditTarget(clause, existingTasks, lastTarget);
+      if (matched.kind === 'ambiguous') {
+        changes.push(chooseCard('reschedule', clause, matched.candidates, seq++));
+        continue;
+      }
+      if (matched.kind === 'match') {
+        const target = matched.task;
+        const schedule = resolveScheduleForExistingTask(target, clause, referenceDate);
+        const deadline = hasDeadlineCue(clause) ? schedule.isoDate : target.deadline;
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'reschedule',
+          badge: 'Moved',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: target.priority,
+          effortMinutes: extractEffortMinutes(clause) ?? target.effortMinutes,
+          timeSlot: schedule.timeSlot,
+          scheduledFor: schedule.isoDate,
+          deadline,
+          reminderOffsetMinutes: extractReminderOffsetMinutes(clause) ?? target.reminderOffsetMinutes,
+          subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
+          dependencyIds: target.dependencyIds,
+          editKind: inferRescheduleEditKind(clause, target, schedule.isoDate),
+          previous: snapshotPrevious(target),
+          reason: startsAfterDeadlineReason(clause, schedule.isoDate, deadline)
+        });
+        lastTarget = target;
+        continue;
+      }
+      if (
+        !/\b(non-urgent|non urgent|low priority|baaki|other tasks)\b/i.test(clause) &&
+        shouldReportMissingTask(clause, existingTasks)
+      ) {
+        commandAction = taskNotFoundMessage(cleanTitle(clause));
+        continue;
+      }
+    }
+
+    if (
+      orderedIntent === 'update' &&
+      extractEffortMinutes(clause) != null &&
+      /\b(will take|change .+ to|do ghante ka)\b/i.test(clause)
+    ) {
+      const matched = resolveEditTarget(clause, existingTasks, lastTarget);
+      if (matched.kind === 'match') {
+        const target = matched.task;
+        changes.push({
+          id: `chg_${seq++}`,
+          action: 'update',
+          badge: 'Moved',
+          targetTaskId: target.id,
+          targetTaskTitle: target.title,
+          title: target.title,
+          description: target.description,
+          priority: target.priority,
+          effortMinutes: extractEffortMinutes(clause),
+          timeSlot: target.timeSlot,
+          scheduledFor: target.scheduledFor,
+          deadline: target.deadline,
+          reminderOffsetMinutes: target.reminderOffsetMinutes,
+          subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
+          dependencyIds: target.dependencyIds,
+          editKind: 'effort',
+          previous: snapshotPrevious(target),
+          reason: clause
+        });
+        lastTarget = target;
+        continue;
+      }
+    }
     const priorityOnlyCue =
       /\b(high priority|priority high|low priority|priority low|normal priority|medium priority|priority badha do|priority kam kar do|zyada important|kam important|bahut important|less important|more important|most important|not important|important)\b/i.test(
         clause
       ) ||
       (/\b(urgent|bahut urgent|asap|abhi)\b/i.test(clause) && !/\bnon-urgent\b/i.test(clause));
     if (
+      orderedIntent !== 'priority' &&
       priorityOnlyCue &&
       !spokenTaskTitle(clause) &&
       !/\b(add|create|schedule|new task|non-urgent|shift|reschedule|postpone)\b/i.test(clause)
@@ -1411,8 +2241,8 @@ export function extractProposedChangesWithRules(
       continue;
     }
 
-    // 2. Single-task reschedule
-    if (intent === 'reschedule') {
+    // 2. Single-task reschedule (fallback when Phase 2 router did not match a named task)
+    if (intent === 'reschedule' && orderedIntent === 'add') {
       const target = findBestMatchingTask(clause, existingTasks);
       if (target) {
         const schedule = resolveScheduleForExistingTask(target, clause, referenceDate);
@@ -1434,66 +2264,16 @@ export function extractProposedChangesWithRules(
             extractReminderOffsetMinutes(clause) ?? target.reminderOffsetMinutes,
           subtasks: target.subtasks.map((s) => ({ title: s.title, done: s.done })),
           dependencyIds: target.dependencyIds,
+          editKind: inferRescheduleEditKind(clause, target, schedule.isoDate),
+          previous: snapshotPrevious(target),
           reason: startsAfterDeadlineReason(clause, schedule.isoDate, deadline)
         });
+        lastTarget = target;
       }
       continue;
     }
 
-    // 3. Delete / cancel task ("ML test next month hai, toh uski prep hata do")
-    if (intent === 'delete') {
-      const target = findBestMatchingTask(clause, existingTasks);
-      if (target) {
-        changes.push({
-          id: `chg_${seq++}`,
-          action: 'delete',
-          badge: 'Removed',
-          targetTaskId: target.id,
-          targetTaskTitle: target.title,
-          title: target.title,
-          description: target.description,
-          priority: target.priority,
-          effortMinutes: target.effortMinutes,
-          timeSlot: target.timeSlot,
-          scheduledFor: target.scheduledFor,
-          deadline: target.deadline,
-          reminderOffsetMinutes: target.reminderOffsetMinutes,
-          subtasks: [],
-          dependencyIds: [],
-          reason: clause
-        });
-      }
-      continue;
-    }
-
-    // 4. Mark done command -> still presented as an update on Review screen (Hard Rule 5!)
-    if (intent === 'command_done') {
-      const target = findBestMatchingTask(clause, existingTasks);
-      if (target) {
-        changes.push({
-          id: `chg_${seq++}`,
-          action: 'update',
-          badge: 'Moved',
-          targetTaskId: target.id,
-          targetTaskTitle: target.title,
-          title: target.title,
-          description: target.description,
-          priority: target.priority,
-          effortMinutes: target.effortMinutes,
-          timeSlot: target.timeSlot,
-          scheduledFor: target.scheduledFor,
-          deadline: target.deadline,
-          reminderOffsetMinutes: target.reminderOffsetMinutes,
-          status: 'done',
-          subtasks: target.subtasks.map((s) => ({ title: s.title, done: true })),
-          dependencyIds: target.dependencyIds,
-          reason: 'Mark done'
-        });
-      }
-      continue;
-    }
-
-    // 5. Update existing task
+    // 3. Update existing task
     if (intent === 'update') {
       const target = findBestMatchingTask(clause, existingTasks);
       if (target) {
@@ -1613,5 +2393,8 @@ export function extractProposedChangesWithRules(
     );
   }
 
-  return { changes: dropMovesOfDeletedTasks(changes) };
+  return {
+    changes: dropMovesOfDeletedTasks(changes),
+    ...(commandAction ? { commandAction } : {})
+  };
 }

@@ -356,7 +356,8 @@ describe('@rubi/shared rules engine & transcript cleanup (M4)', () => {
       new Date('2026-11-30T14:30:00+05:30')
     );
     expect(changes).toHaveLength(1);
-    expect(changes[0]?.action).toBe('update');
+    expect(changes[0]?.action).toBe('complete');
+    expect(changes[0]?.badge).toBe('Done');
     expect(changes[0]?.status).toBe('done');
     expect(changes[0]?.scheduledFor).toBe('2026-12-01T04:30:00.000Z');
     expect(changes[0]?.effortMinutes).toBe(60);
@@ -664,5 +665,181 @@ describe('Phase 1 parser correctness', () => {
     expect(day?.targetTaskId).toBe('t3');
     expect(ist(day?.scheduledFor)).toContain('03 Dec');
     expect(ist(day?.scheduledFor)).toContain('10:00');
+  });
+});
+
+describe('Phase 2 voice edit commands', () => {
+  it('reschedules DBMS with previous snapshot (Hinglish and English)', () => {
+    for (const line of [
+      'DBMS assignment ko kal 5 baje kar do',
+      'Move DBMS assignment to tomorrow 5 pm'
+    ]) {
+      const { changes } = extractProposedChangesWithRules(line, PHASE1_TASKS, REF);
+      expect(changes).toHaveLength(1);
+      expect(changes[0]?.action).toBe('reschedule');
+      expect(changes[0]?.targetTaskId).toBe('t3');
+      expect(ist(changes[0]?.scheduledFor)).toContain('02 Dec');
+      expect(ist(changes[0]?.scheduledFor)).toContain('17:00');
+      expect(changes[0]?.previous?.scheduledFor).toBe(PHASE1_TASKS[2].scheduledFor);
+      expect(changes[0]?.deadline).toBe(PHASE1_TASKS[2].deadline);
+    }
+  });
+
+  it('shifts gym by relative minutes or hours', () => {
+    const oneHour = extractProposedChangesWithRules('Push gym by one hour', PHASE1_TASKS, REF)
+      .changes[0];
+    expect(oneHour?.action).toBe('reschedule');
+    expect(oneHour?.editKind).toBe('shift');
+    expect(ist(oneHour?.scheduledFor)).toContain('20:00');
+
+    const thirty = extractProposedChangesWithRules(
+      'Gym ko 30 minute aage badha do',
+      PHASE1_TASKS,
+      REF
+    ).changes[0];
+    expect(ist(thirty?.scheduledFor)).toContain('19:30');
+    expect(thirty?.effortMinutes).toBe(60);
+  });
+
+  it('moves gym to next day (English and Hinglish)', () => {
+    for (const line of ['Move gym to next day', 'Gym ko agle din shift kar do']) {
+      const change = extractProposedChangesWithRules(line, PHASE1_TASKS, REF).changes[0];
+      expect(change?.editKind).toBe('next_day');
+      expect(ist(change?.scheduledFor)).toContain('02 Dec');
+      expect(ist(change?.scheduledFor)).toContain('19:00');
+    }
+  });
+
+  it('postpones DSA practice by one day and lab record by one week', () => {
+    const withDsa = [
+      ...PHASE1_TASKS,
+      mockTask({
+        id: 'dsa',
+        title: 'DSA practice',
+        priority: 'medium',
+        effortMinutes: 60,
+        scheduledFor: '2026-12-01T12:30:00.000Z'
+      })
+    ];
+    const dsa = extractProposedChangesWithRules('Postpone DSA practice', withDsa, REF).changes[0];
+    expect(dsa?.editKind).toBe('next_day');
+    expect(ist(dsa?.scheduledFor)).toContain('02 Dec');
+    expect(ist(dsa?.scheduledFor)).toContain('18:00');
+
+    const week = extractProposedChangesWithRules(
+      'Lab record next week shift kar do',
+      PHASE1_TASKS,
+      REF
+    ).changes[0];
+    expect(week?.editKind).toBe('next_week');
+    expect(ist(week?.scheduledFor)).toContain('08 Dec');
+    expect(ist(week?.scheduledFor)).toContain('18:00');
+  });
+
+  it('finds the next free slot for gym among existing tasks', () => {
+    const change = extractProposedChangesWithRules(
+      'Gym ko next slot pe kar do',
+      PHASE1_TASKS,
+      REF
+    ).changes[0];
+    expect(change?.editKind).toBe('next_free_slot');
+    expect(ist(change?.scheduledFor)).toContain('20:00');
+  });
+
+  it('updates priority and reminder with correct badges', () => {
+    const priority = extractProposedChangesWithRules('Make gym high priority', PHASE1_TASKS, REF)
+      .changes[0];
+    expect(priority?.badge).toBe('Priority');
+    expect(priority?.editKind).toBe('priority');
+    expect(priority?.priority).toBe('high');
+
+    const remind = extractProposedChangesWithRules(
+      'Set a reminder for gym 30 minutes before',
+      PHASE1_TASKS,
+      REF
+    ).changes[0];
+    expect(remind?.action).toBe('remind');
+    expect(remind?.badge).toBe('Reminder');
+    expect(remind?.reminderOffsetMinutes).toBe(30);
+    expect(ist(remind?.remindAt)).toContain('18:30');
+  });
+
+  it('completes tasks without moving schedule', () => {
+    const dbms = extractProposedChangesWithRules(
+      'Mark DBMS assignment done',
+      PHASE1_TASKS,
+      REF
+    ).changes[0];
+    expect(dbms?.action).toBe('complete');
+    expect(dbms?.targetTaskId).toBe('t3');
+    expect(dbms?.scheduledFor).toBe(PHASE1_TASKS[2].scheduledFor);
+
+    const gym = extractProposedChangesWithRules('Gym ho gaya', PHASE1_TASKS, REF).changes[0];
+    expect(gym?.action).toBe('complete');
+    expect(gym?.targetTaskId).toBe('t4');
+  });
+
+  it('emits Choose for ambiguous delete and splits paired deletes', () => {
+    const physicsTasks = [
+      mockTask({
+        id: 'p1',
+        title: 'Physics lab',
+        priority: 'medium',
+        effortMinutes: 30,
+        scheduledFor: '2026-12-01T12:30:00.000Z'
+      }),
+      mockTask({
+        id: 'p2',
+        title: 'Physics revision',
+        priority: 'medium',
+        effortMinutes: 30,
+        scheduledFor: '2026-12-01T14:30:00.000Z'
+      })
+    ];
+    const choose = extractProposedChangesWithRules('Delete physics', physicsTasks, REF).changes[0];
+    expect(choose?.badge).toBe('Choose');
+    expect(choose?.needsChoice?.candidates).toHaveLength(2);
+
+    const pair = [
+      ...PHASE1_TASKS,
+      mockTask({
+        id: 'chem',
+        title: 'Chemistry notes',
+        priority: 'medium',
+        effortMinutes: 30,
+        scheduledFor: '2026-12-01T12:30:00.000Z'
+      }),
+      mockTask({
+        id: 'bio',
+        title: 'Biology notes',
+        priority: 'medium',
+        effortMinutes: 30,
+        scheduledFor: '2026-12-01T14:30:00.000Z'
+      })
+    ];
+    const deletes = extractProposedChangesWithRules(
+      'Delete chemistry notes and biology notes',
+      pair,
+      REF
+    ).changes;
+    expect(deletes).toHaveLength(2);
+    expect(deletes.every((c) => c.action === 'delete')).toBe(true);
+  });
+
+  it('handles undo, next task, and bare cancel as commandAction', () => {
+    expect(extractProposedChangesWithRules('undo', PHASE1_TASKS, REF).commandAction?.type).toBe(
+      'undo'
+    );
+    const next = extractProposedChangesWithRules('next task', PHASE1_TASKS, REF);
+    expect(next.changes).toHaveLength(0);
+    expect(next.commandAction?.type).toBe('next_task');
+    expect(next.commandAction?.taskId).toBe('t1');
+
+    expect(
+      extractProposedChangesWithRules('cancel karo', PHASE1_TASKS, REF).commandAction
+    ).toMatchObject({
+      type: 'none',
+      message: 'Nothing changed.'
+    });
   });
 });

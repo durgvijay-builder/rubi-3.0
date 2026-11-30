@@ -204,13 +204,39 @@ export function resolveHinglishDateTime(
 /**
  * Ported Pure Logic 3: Intent Router (from rubi-2.0, extended with reschedule/update/delete)
  */
-export type VoiceIntentType = 'add' | 'reschedule' | 'update' | 'delete' | 'command_done' | 'command_show';
+export type VoiceIntentType =
+  | 'add'
+  | 'reschedule'
+  | 'update'
+  | 'delete'
+  | 'command_done'
+  | 'command_show'
+  | 'remind'
+  | 'shift'
+  | 'priority'
+  | 'command_undo'
+  | 'command_next';
 
 export function routeVoiceIntent(utterance: string): VoiceIntentType {
   const clean = utterance.trim().toLowerCase();
+  if (!clean) return 'add';
 
-  if (/\b(show tasks|dikhao|tasks dikhao|aaj ke tasks|list tasks|kya kaam hai)\b/i.test(clean)) {
+  if (
+    /\b(show tasks|list tasks|what'?s today|tasks dikhao|aaj ke tasks|kya kaam hai)\b/i.test(clean)
+  ) {
     return 'command_show';
+  }
+  if (
+    /\b(undo|undo that|undo last change|revert|undo karo|wapas karo|pichla hatao)\b/i.test(clean)
+  ) {
+    return 'command_undo';
+  }
+  if (
+    /\b(next task|what'?s next|move to next task|^next$|agla task|ab kya hai|aage kya hai)\b/i.test(
+      clean
+    )
+  ) {
+    return 'command_next';
   }
   if (
     /\b(mark done|complete kar|ho gaya|khatam kar|finish kar|tick kar|done mark kar)\b/i.test(clean) ||
@@ -222,16 +248,59 @@ export function routeVoiceIntent(utterance: string): VoiceIntentType {
   ) {
     return 'command_done';
   }
-  if (/\b(delete|remove|hata do|hata dena|cancel kar|drop kar|mat karo|nahi karna)\b/i.test(clean)) {
+  if (
+    /\b(delete|remove|hata do|hata dena|drop kar|mat karo|nahi karna)\b/i.test(clean) &&
+    !/^\s*(cancel karo|cancel|nahi)\s*$/i.test(clean)
+  ) {
     return 'delete';
   }
-  if (/\b(reschedule|shift kar|postpone|aage badha|delay kar|move to|shift to|pe shift)\b/i.test(clean)) {
+  if (
+    hasReminderEditCue(clean) &&
+    !/\bremind me to\b/i.test(clean) &&
+    !/\b(add|create|schedule|new task)\b/i.test(clean)
+  ) {
+    return 'remind';
+  }
+  if (
+    /\b(high priority|priority high|low priority|priority low|normal priority|medium priority|priority badha do|priority kam kar do|zyada important|kam important|bahut important|less important|more important|most important|not important|important)\b/i.test(
+      clean
+    ) ||
+    (/\b(urgent|bahut urgent|asap)\b/i.test(clean) && !/\bnon-urgent\b/i.test(clean))
+  ) {
+    return 'priority';
+  }
+  if (
+    /\b(push .+ by|delay .+ by|.+ aage badha|minute baad kar|ghanta aage kar)\b/i.test(clean)
+  ) {
+    return 'shift';
+  }
+  if (/\b(next free slot|next slot|khali time)\b/i.test(clean)) {
+    return 'reschedule';
+  }
+  if (
+    /\b(cancel kar do|cancel)\b/i.test(clean) &&
+    /\b(hata do|delete|remove|mat karo)\b/i.test(clean)
+  ) {
+    return 'delete';
+  }
+  if (/\b(reschedule|shift kar|postpone|move to|shift to|pe shift)\b/i.test(clean)) {
     return 'reschedule';
   }
   if (/\b(update|change|rename|edit|priority badal|badal do)\b/i.test(clean)) {
     return 'update';
   }
   return 'add';
+}
+
+/** Reminder on an existing task (not "remind me to" new-task add). */
+function hasReminderEditCue(text: string): boolean {
+  return (
+    /\b(remind me about|set a reminder for)\b/i.test(text) ||
+    /\bke liye\s+(?:\d+\s*(?:minute|min|minutes).*)?(?:pehle|pahle)\s+yaad\b/i.test(text) ||
+    /\bka reminder laga do\b/i.test(text) ||
+    /\byaad dilana\b/i.test(text) ||
+    /याद\s*दिला/.test(text)
+  );
 }
 
 /**
