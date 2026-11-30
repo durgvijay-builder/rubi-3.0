@@ -366,6 +366,7 @@ export class InMemoryTaskRepository implements TaskRepository {
     const todoActive = active.filter((t) => t.status === 'todo');
     const completedTasks = active.filter((t) => t.status === 'done').length;
     const totalMinutes = todoActive.reduce((sum, t) => sum + (t.effortMinutes ?? 0), 0);
+    const withoutEstimateCount = todoActive.filter((t) => t.effortMinutes == null).length;
     const upcomingReminders = (await this.listReminders(true)).slice(0, 5);
     const recentCaptures = this.activities.slice(0, 5);
 
@@ -374,6 +375,7 @@ export class InMemoryTaskRepository implements TaskRepository {
       totalTasks: todoActive.length,
       completedTasks,
       totalMinutes,
+      withoutEstimateCount,
       upcomingReminders,
       recentCaptures
     };
@@ -746,6 +748,7 @@ export class PrismaTaskRepository implements TaskRepository {
     const todoActive = active.filter((t) => t.status === 'todo');
     const completedTasks = active.filter((t) => t.status === 'done').length;
     const totalMinutes = todoActive.reduce((sum, t) => sum + (t.effortMinutes ?? 0), 0);
+    const withoutEstimateCount = todoActive.filter((t) => t.effortMinutes == null).length;
     const upcomingReminders = (await this.listReminders(true)).slice(0, 5);
     const recentCaptures = await this.listActivities(5);
 
@@ -754,6 +757,7 @@ export class PrismaTaskRepository implements TaskRepository {
       totalTasks: todoActive.length,
       completedTasks,
       totalMinutes,
+      withoutEstimateCount,
       upcomingReminders,
       recentCaptures
     };

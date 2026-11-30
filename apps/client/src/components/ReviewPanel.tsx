@@ -74,6 +74,16 @@ export function ReviewPanel({
           <span className="text-muted">
             Total tasks: <strong className="text-ink font-medium">{changes.length}</strong>
           </span>
+          <span className="text-muted">
+            Total time:{' '}
+            <strong className="text-ink font-medium">
+              {formatDurationMinutes(
+                changes
+                  .filter((change) => change.action !== 'delete')
+                  .reduce((sum, change) => sum + (change.effortMinutes ?? 0), 0)
+              ) || '0m'}
+            </strong>
+          </span>
         </div>
       </div>
 

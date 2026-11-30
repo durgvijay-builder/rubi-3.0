@@ -86,11 +86,7 @@ The task card shows that reminder time. Reminders fire as in-app toasts and brow
 
 ### What the screens show
 
-| Screen | Shows | Does not show |
-| :--- | :--- | :--- |
-| Home | Total tasks, reminder count, timezone | A total of hours |
-| Tasks | Task count, each task's own effort when it was spoken | A total of hours |
-| Review | Total tasks, each card's schedule, deadline, and reminder | A total of hours |
+Home, Tasks and Review show **Total tasks** and **Total time** (the sum of each open task's estimated effort). Home also shows the reminder count and timezone. Review cards still show each card's schedule, deadline, and reminder.
 
 The first transcription or the first decision after **Use** loads the file, so that one takes longer. On the next server start, a downloaded speech or decision model that is already in use is selected again when its file and program are still there.
 
@@ -125,7 +121,7 @@ TypeScript monorepo managed with `pnpm` workspaces:
 - **Speech-to-text only (no TTS)**: Cloud providers (Groq, OpenAI, Deepgram, ElevenLabs, Mistral, Gnani Prisma), **Browser speech (free, needs internet)** via the Web Speech API (`en-IN`, `hi-IN`), a local OpenAI-compatible transcription URL (`LOCAL_STT_URL`), and a one-click download catalog of speech GGUF files. A downloaded file is transcribed from raw 16 kHz audio by the local speech program, streaming when the model supports it and using an NVIDIA GPU when one is present. That program is not part of a clone.
 - **Hybrid Task Understanding (Rules + LLM)**: Built-in offline **Rules** (default, no key) plus optional Cloud or local LLMs (Gemini, OpenAI, Groq, Anthropic, OpenRouter, any OpenAI-compatible URL, Ollama, LM Studio). Rules run first. A spoken task gets a short name, description, subtasks, schedule, deadline, and reminder. Effort is set only from spoken minutes or hours. The model does not invent a subject and does not copy an existing task. Checking a task done also checks its subtasks. If an external model is unreachable, R.U.B.I. falls back to Rules. Downloaded decision models run only through Ollama.
 - **Model library**: **On this computer** lists Recommended and All models (languages, size, accuracy, speed). **Download** streams the file into `RUBI_MODELS_DIR`. **Use** on a cloud card appears only after that provider is configured, and only one engine per job is active. `GET /api/models/discover` lists models from a running Ollama or LM Studio server.
-- **Mandatory Review Gate**: Nothing from voice is ever saved without approval. Review cards are tagged `New`, `Moved`, or `Removed` with inline `Edit`, `Reject`, `Approve`, `Approve all`, a **Total tasks** count, and dependency cycle blocking. Home and Tasks do not show a total time.
+- **Mandatory Review Gate**: Nothing from voice is ever saved without approval. Review cards are tagged `New`, `Moved`, or `Removed` with inline `Edit`, `Reject`, `Approve`, `Approve all`, **Total tasks** and **Total time**, and dependency cycle blocking.
 - **10-Second Undo & Activity Log**: Batch approvals snapshot prior state for instant atomic rollback within 10 seconds and log readable activity entries.
 - **Custom Dictionary & Spoken Corrections**: Handles fillers and spoken corrections (`"nahi"`, `"scratch that"`, `"actually"`) and applies custom Dictionary replacements (such as course or subject acronyms).
 - **Persistent Reminders**: A spoken clock time or a "before" offset is stored on the task and shown on the card. "Remind me" with no time uses the Settings offset. Toasts and browser notifications fire while the app is open (never TTS).
@@ -153,5 +149,5 @@ All UI, backend routes, Prisma schema, provider catalog, transcript clean-up, fu
 5. Return to **Home**, click **Use sample sentence** (or speak it):
    > *"Aaj dost ka birthday hai, non-urgent tasks kal pe shift kar do. ML test next month hai, toh uski prep hata do. Maths for ML assignment add karo, kal raat 9 baje tak, do ghante ka kaam, do ghante pehle yaad dilana. DSA practice bhi add karo, ek ghanta."*
 6. Click **Review your changes**: inspect the `Moved`, `Removed`, and `New` cards, edit any field inline, verify **Total tasks**, then click **Approve all**.
-7. Home updates **Total tasks**, the reminder count, and the timezone. There is no total of hours. Test the 10-second **Undo** option if desired.
+7. Home updates **Total tasks**, **Total time**, the reminder count, and the timezone. Test the 10-second **Undo** option if desired.
 8. Open **Tasks** to filter, search, complete a task (its subtasks complete with it), or add and edit tasks. Open **Settings** to switch `Light` / `Dark` / `System`, change the default reminder offset, or manage the **Dictionary**.

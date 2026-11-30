@@ -3,7 +3,9 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Bell, Check, Clock, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
+  countOpenWithoutEstimate,
   formatDurationMinutes,
+  sumOpenEffort,
   type CreateTaskInput,
   type TaskDto,
   type TaskPriority
@@ -241,6 +243,12 @@ export function TasksPage(): React.JSX.Element {
           <h1 className="text-token-2xl sm:text-token-3xl text-ink">Tasks</h1>
           <div className="flex items-center gap-4 text-token-sm text-muted tabular-nums">
             <span>Total tasks: {activeTodo.length}</span>
+            <span>
+              Total time: {formatDurationMinutes(sumOpenEffort(activeTodo)) || '0m'}
+              {countOpenWithoutEstimate(activeTodo) > 0
+                ? ` · ${countOpenWithoutEstimate(activeTodo)} without estimate`
+                : ''}
+            </span>
           </div>
         </div>
 

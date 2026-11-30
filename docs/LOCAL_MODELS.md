@@ -13,7 +13,7 @@ What these programs do once **Use** is on:
 
 - A decision model only adds or changes a task the person said. It does not invent a subject, and it updates an existing task instead of adding a copy. A spoken reminder ("tomorrow at 7", "kal 7 baje", "2 hours before") is saved on that task. "Remind me" with no clock uses the offset in Settings. Marking a task done marks its subtasks done.
 - Speech records raw 16 kHz mono audio, not a compressed browser recording. A streaming model is fed in short pieces. An NVIDIA GPU is used when that chip is present. Hinglish leaves language detection to the model. English uses `en-US` and Hindi uses `hi-IN`.
-- Home and Tasks show a task count. They do not show a total of hours.
+- Home, Tasks and Review show Total tasks and Total time (the sum of each open task's estimated effort).
 
 The rest of the product behavior is in the [README](../README.md).
 

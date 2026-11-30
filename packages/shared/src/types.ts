@@ -110,6 +110,8 @@ export interface DashboardSummaryDto {
   totalTasks: number;
   completedTasks: number;
   totalMinutes: number;
+  /** Open tasks with no effortMinutes; omitted by older servers. */
+  withoutEstimateCount?: number;
   upcomingReminders: ReminderDto[];
   recentCaptures: ActivityLogDto[];
 }
@@ -125,6 +127,24 @@ export function formatDurationMinutes(totalMinutes: number | null | undefined): 
   if (hours === 0) return `${mins}m`;
   if (mins === 0) return `${hours}h`;
   return `${hours}h ${String(mins).padStart(2, '0')}m`;
+}
+
+/** Sum of effortMinutes for open (todo) tasks; null effort counts as 0. */
+export function sumOpenEffort(
+  tasks: Array<{ status?: string | null; effortMinutes?: number | null }>
+): number {
+  return tasks
+    .filter((task) => (task.status ?? 'todo') === 'todo')
+    .reduce((sum, task) => sum + (task.effortMinutes ?? 0), 0);
+}
+
+/** Count of open tasks that have no effort estimate. */
+export function countOpenWithoutEstimate(
+  tasks: Array<{ status?: string | null; effortMinutes?: number | null }>
+): number {
+  return tasks.filter(
+    (task) => (task.status ?? 'todo') === 'todo' && task.effortMinutes == null
+  ).length;
 }
 
 export function maskApiKey(key: string | null | undefined): string | null {

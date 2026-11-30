@@ -460,13 +460,24 @@ export function HomePage({ onNavigate }: HomePageProps): React.JSX.Element {
       <section
         aria-label="Summary"
         data-tour="home-summary"
-        className="grid grid-cols-3 gap-4 border-y border-hairline py-5"
+        className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-y border-hairline py-5"
       >
         <div className="space-y-1">
           <p className="text-token-xs text-muted">Total tasks</p>
           <p className="text-token-2xl font-medium text-ink tabular-nums">
             {summary ? summary.totalTasks : 0}
           </p>
+        </div>
+        <div className="space-y-1">
+          <p className="text-token-xs text-muted">Total time</p>
+          <p className="text-token-2xl font-medium text-ink tabular-nums">
+            {summary ? formatDurationMinutes(summary.totalMinutes) || '0m' : '0m'}
+          </p>
+          {(summary?.withoutEstimateCount ?? 0) > 0 && (
+            <p className="text-token-xs text-muted">
+              · {summary?.withoutEstimateCount} without estimate
+            </p>
+          )}
         </div>
         <div className="space-y-1">
           <p className="text-token-xs text-muted">Reminders</p>

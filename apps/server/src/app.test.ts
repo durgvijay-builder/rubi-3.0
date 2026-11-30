@@ -28,10 +28,19 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       expect(health.service).toBe('rubi-3.0');
 
       const seeded = await fetch(`${base}/api/tasks`).then(
-        (r) => r.json() as Promise<{ tasks: Array<{ title: string }> }>
+        (r) => r.json() as Promise<{ tasks: Array<{ title: string; effortMinutes: number | null; status: string }> }>
       );
       expect(seeded.tasks.length).toBe(4);
       expect(seeded.tasks.some((t) => t.title === 'Maths for ML assignment')).toBe(true);
+
+      const seedEffortSum = seeded.tasks
+        .filter((t) => t.status === 'todo')
+        .reduce((sum, t) => sum + (t.effortMinutes ?? 0), 0);
+      const seedSummary = await fetch(`${base}/api/tasks/summary`).then(
+        (r) => r.json() as Promise<{ totalTasks: number; totalMinutes: number }>
+      );
+      expect(seedSummary.totalTasks).toBe(seeded.tasks.length);
+      expect(seedSummary.totalMinutes).toBe(seedEffortSum);
 
       const createdRes = await fetch(`${base}/api/tasks`, {
         method: 'POST',
@@ -50,8 +59,8 @@ describe('@rubi/server API (M0 + M2 + M3)', () => {
       const summary = await fetch(`${base}/api/tasks/summary`).then(
         (r) => r.json() as Promise<{ totalTasks: number; totalMinutes: number }>
       );
-      expect(summary.totalTasks).toBe(5);
-      expect(summary.totalMinutes).toBeGreaterThan(300);
+      expect(summary.totalTasks).toBe(seeded.tasks.length + 1);
+      expect(summary.totalMinutes).toBe(seedEffortSum + 45);
 
       const delRes = await fetch(`${base}/api/tasks/${created.task.id}`, { method: 'DELETE' });
       expect(delRes.status).toBe(200);
