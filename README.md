@@ -25,12 +25,12 @@ No `.env` file or API keys are required to start the full stack:
 docker compose up --build
 ```
 
-Open **http://localhost:3000** once the container starts.
+The first build can take a few minutes. When Compose reports the app **healthy**, open **http://localhost:3000**.
 
 - `db` runs PostgreSQL 16 (`postgres:16-alpine`) with a healthcheck and named volume `rubi_pgdata`. Its port stays on the compose network, so a Postgres already listening on the computer is left alone.
 - `app` runs Prisma schema push (`db push`), an idempotent demo seed, and serves both the `/api/*` backend and the built React SPA on port `3000`. The demo seed has five tasks. The sample sentence moves the non-urgent ones to tomorrow, removes ML test preparation, and adds Maths for ML assignment and DSA practice.
 - Downloaded model files persist in the named volume `rubi_models` (`RUBI_MODELS_DIR=/app/data/models`).
-- Docker does **not** install or start Ollama or a local speech server. `LOCAL_STT_URL` and `LOCAL_LLM_URL` point at `host.docker.internal` so a server you already run on the host can be reached. On Linux, Compose adds `host.docker.internal` via `extra_hosts`.
+- Docker does **not** install or start Ollama or a local speech server. `LOCAL_STT_URL`, `LOCAL_LLM_URL`, and `OLLAMA_BASE_URL` point at `host.docker.internal` so a server you already run on the host can be reached. On Linux, Compose adds `host.docker.internal` via `extra_hosts`. See [Use a local model](docs/LOCAL_MODELS.md) for Docker vs native setup.
 - Optional keys and URLs belong in a `.env` file next to `docker-compose.yml` (see [.env.example](.env.example)). Compose forwards them into `app`. Keys can also be saved from the **Models** page and are stored only on the backend (masked in API responses).
 
 ## How speech and task understanding work
@@ -94,6 +94,7 @@ The first transcription or the first decision after **Use** loads the file, so t
 
 ```bash
 pnpm install
+pnpm --filter @rubi/server exec prisma generate
 pnpm build
 pnpm typecheck
 pnpm lint
@@ -121,11 +122,12 @@ TypeScript monorepo managed with `pnpm` workspaces:
 - **Speech-to-text only (no TTS)**: Cloud providers (Groq, OpenAI, Deepgram, ElevenLabs, Mistral, Gnani Prisma), **Browser speech (free, needs internet)** via the Web Speech API (`en-IN`, `hi-IN`), a local OpenAI-compatible transcription URL (`LOCAL_STT_URL`), and a one-click download catalog of speech GGUF files. A downloaded file is transcribed from raw 16 kHz audio by the local speech program, streaming when the model supports it and using an NVIDIA GPU when one is present. That program is not part of a clone.
 - **Hybrid Task Understanding (Rules + LLM)**: Built-in offline **Rules** (default, no key) plus optional Cloud or local LLMs (Gemini, OpenAI, Groq, Anthropic, OpenRouter, any OpenAI-compatible URL, Ollama, LM Studio). Rules run first. A spoken task gets a short name, description, subtasks, schedule, deadline, and reminder. Effort is set only from spoken minutes or hours. The model does not invent a subject and does not copy an existing task. Checking a task done also checks its subtasks. If an external model is unreachable, R.U.B.I. falls back to Rules. Downloaded decision models run only through Ollama.
 - **Model library**: **On this computer** lists Recommended and All models (languages, size, accuracy, speed). **Download** streams the file into `RUBI_MODELS_DIR`. **Use** on a cloud card appears only after that provider is configured, and only one engine per job is active. `GET /api/models/discover` lists models from a running Ollama or LM Studio server.
-- **Mandatory Review Gate**: Nothing from voice is ever saved without approval. Review cards are tagged `New`, `Moved`, or `Removed` with inline `Edit`, `Reject`, `Approve`, `Approve all`, **Total tasks** and **Total time**, and dependency cycle blocking.
+- **Mandatory Review Gate**: Nothing from voice is ever saved without approval. Review cards are tagged `New`, `Moved`, `Removed`, `Reminder`, `Done`, `Priority`, or `Choose` with inline `Edit`, `Reject`, `Approve`, `Approve all`, **Total tasks** and **Total time**, clash warnings, and dependency cycle blocking.
+- **Time clash management**: Overlapping schedules are detected on half-open intervals (default 30 minutes when effort is unset). Review offers **Keep both**, **Move to** the next free IST slot (08:00–22:00, 15-minute steps, 7-day search), or **Pick another time**. Total time is work effort; overlaps are not merged.
 - **10-Second Undo & Activity Log**: Batch approvals snapshot prior state for instant atomic rollback within 10 seconds and log readable activity entries.
 - **Custom Dictionary & Spoken Corrections**: Handles fillers and spoken corrections (`"nahi"`, `"scratch that"`, `"actually"`) and applies custom Dictionary replacements (such as course or subject acronyms).
 - **Persistent Reminders**: A spoken clock time or a "before" offset is stored on the task and shown on the card. "Remind me" with no time uses the Settings offset. Toasts and browser notifications fire while the app is open (never TTS).
-- **Themes & Accessibility**: `Light` (default), `Dark`, and `System` themes via CSS custom properties (`data-theme` on `<html>`), centered dialog modals for task creation and editing, `prefers-reduced-motion` support, keyboard navigation, and a multi-page spotlight **Guided Tour** (Home, Tasks, Models, Settings).
+- **Themes & Accessibility**: `Light` (default), `Dark`, and `System` themes via CSS custom properties (`data-theme` on `<html>`), centered dialog modals for task creation and editing, `prefers-reduced-motion` support, keyboard navigation, live announcements, focus moves into Review and back to Summary after Approve/Discard, and a multi-page spotlight **Guided Tour** (Home, Tasks, Models, Settings). Shortcuts: **Alt+M** toggles the mic; **Alt+Enter** runs Approve all while Review is open (ignored in text fields).
 
 ## Ported Pure Logic (from `rubi-2.0`)
 
@@ -140,14 +142,38 @@ All UI, backend routes, Prisma schema, provider catalog, transcript clean-up, fu
 
 ## Demo Script
 
-1. Start the app with `docker compose up --build` and open `http://localhost:3000`.
-2. Step through or skip the first-launch **Guided Tour** (replayable anytime under **Settings -> Take the tour**).
-3. Tap the microphone on **Home**. A fresh app is already on **Browser speech** and **Rules**. The exact missing-key message, if a cloud card is used before its key is saved, is `"The key is not set. First of all set the key."`
-4. Open **Models**:
-   - Speech to text: **Configure** a cloud card (for example Groq), then **Use**. Or **Use** **Browser speech (free, needs internet)** with zero keys.
-   - Task understanding: leave **Rules** in use. A downloaded Gemma (or similar) needs Ollama before **Use** will switch off Rules.
-5. Return to **Home**, click **Use sample sentence** (or speak it):
-   > *"Aaj dost ka birthday hai, non-urgent tasks kal pe shift kar do. ML test next month hai, toh uski prep hata do. Maths for ML assignment add karo, kal raat 9 baje tak, do ghante ka kaam, do ghante pehle yaad dilana. DSA practice bhi add karo, ek ghanta."*
-6. Click **Review your changes**: inspect at least two `New` cards (Maths for ML assignment, DSA practice), three `Moved` cards (Lab record, Hostel laundry, OS reading — each keeping its own clock on tomorrow), and exactly one `Removed` card (ML test preparation). Verify **Total tasks** and **Total time**, then click **Approve all**.
-7. Home updates to **Total tasks 6** and a non-zero **Total time**, plus the reminder count and timezone. Test the 10-second **Undo** option if desired.
-8. Open **Tasks** to filter, search, complete a task (its subtasks complete with it), or add and edit tasks. Open **Settings** to switch `Light` / `Dark` / `System`, change the default reminder offset, or manage the **Dictionary**.
+1. Start with `docker compose up --build` and open `http://localhost:3000` when the app is healthy.
+2. Step through or skip the first-launch **Guided Tour** (replayable under **Settings → Take the tour**).
+3. On **Home**, press **Use sample sentence**.
+4. Review shows `New`, `Moved`, and `Removed` cards plus **Total tasks** and **Total time**. Approve all.
+5. The Home summary updates, and **Undo** is available for 10 seconds.
+6. Type `Gym ko kal sham 6 baje shift kar do`, then `Remind me about Lab record 30 minutes before`, then `Make OS reading high priority`. Each shows its own card type (`Moved`, `Reminder`, `Priority`).
+7. Type `Add chemistry notes tomorrow at 6 pm for 1 hour. Add biology notes tomorrow at 6 pm for 1 hour.`, then use **Move to** the next free slot on one card.
+8. Open **Tasks** / **Models** / **Settings** as needed. Fresh defaults are **Browser speech** and **Rules** (no keys).
+
+## Voice commands
+
+| Intent | English | Hinglish |
+| :--- | :--- | :--- |
+| Add | Add DSA practice for one hour | DSA practice add karo, ek ghanta |
+| Reschedule | Move gym to tomorrow 6 pm | Gym ko kal sham 6 baje shift kar do |
+| Shift | Push gym by one hour | Gym ko ek ghanta peeche kar do |
+| Next free slot | Move gym to the next free slot | Gym ko next slot pe kar do |
+| Priority | Make OS reading high priority | OS reading ko high priority kar do |
+| Remind | Remind me about Lab record 30 minutes before | Lab record ke baare mein 30 minute pehle yaad dilana |
+| Complete | Mark DBMS assignment done | DBMS assignment done mark kar do |
+| Delete | Delete ML test preparation | ML test prep hata do |
+| Undo / next / show | undo · next task · show my tasks | undo · next task · mere tasks dikhao |
+
+## Time clashes
+
+A todo with `scheduledFor` occupies `[start, start + (effortMinutes ?? 30))` (half-open). Touching edges do not clash. Working hours for free-slot search are **08:00–22:00 IST**, stepped by **15 minutes**, looking up to **7 days** ahead. Review warnings offer **Keep both**, **Move to** the suggested slot, or **Pick another time**. **Total time** is the sum of effort (work), not a merged calendar span.
+
+## Accessibility
+
+- Mic button announces Start/Stop recording; a polite live region says Listening / Transcribing.
+- Focus moves to the Review heading when cards appear, and back to the Summary region after Approve or Discard, with a spoken summary of totals.
+- Guided Tour traps Tab, focuses its primary button on open, restores prior focus on close, and keeps Escape.
+- Task dialogs return focus to the control that opened them. Reminder Dismiss buttons name the task.
+- `prefers-reduced-motion` and `MotionConfig reducedMotion="user"` remain in force.
+- Shortcuts: **Alt+M** (mic), **Alt+Enter** (Approve all) — ignored while typing in a field.
