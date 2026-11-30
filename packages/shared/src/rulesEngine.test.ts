@@ -111,7 +111,8 @@ describe('@rubi/shared rules engine & transcript cleanup (M4)', () => {
 
   it('handles scratch that corrections cleanly', () => {
     const cleaned = cleanTranscript('Add quiz prep scratch that Add DSA practice 1 hour');
-    expect(cleaned).toBe('Add DSA practice 1 hour');
+    // Phase A normalizeTranscript lowercases the cleaned transcript.
+    expect(cleaned).toBe('add dsa practice 1 hour');
   });
 
   it('extracts reschedule, delete, and two adds from the exact Hinglish sample sentence', () => {

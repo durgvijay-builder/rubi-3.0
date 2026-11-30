@@ -9,6 +9,7 @@ import {
   type CycleCheckResult,
   type VoiceIntentType
 } from './index.js';
+import { normalizeTranscript } from './normalize.js';
 import {
   TaskPrioritySchema,
   type TaskDto,
@@ -157,7 +158,7 @@ export function cleanTranscript(
   raw: string,
   dictionary: DictionaryWord[] = []
 ): string {
-  let text = raw.trim().replace(/\s+/g, ' ');
+  let text = normalizeTranscript(raw.trim());
 
   // Spoken self-correction: "... scratch that ..." -> keep clause after "scratch that" within a sentence
   const sentences = text.split(/(?<=[.!?])\s+/);
