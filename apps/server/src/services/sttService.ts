@@ -5,6 +5,7 @@ import {
   type LanguagePreference,
   type ProviderJob
 } from '@rubi/shared';
+import { transcribeDownloadedSpeech } from './librarySpeech.js';
 
 export interface ConnectionTestResult {
   ok: boolean;
@@ -185,9 +186,18 @@ export async function transcribeAudioWithProvider(params: {
   }
 
   if (entry.id === 'library-stt') {
-    throw new Error(
-      `${params.model} is saved on this computer and selected. Live transcription for this downloaded speech model is not available in R.U.B.I. yet. Choose Browser speech or a cloud model to transcribe right now.`
-    );
+    const transcript = await transcribeDownloadedSpeech({
+      modelName: params.model,
+      language: params.language,
+      audio: Buffer.from(params.audioBase64, 'base64'),
+      mimeType: params.mimeType
+    });
+    return {
+      transcript,
+      confidence: null,
+      providerId: params.providerId,
+      language: params.language
+    };
   }
 
   const audioBuffer = Buffer.from(params.audioBase64, 'base64');

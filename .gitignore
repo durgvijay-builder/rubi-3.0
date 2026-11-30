@@ -37,11 +37,13 @@ data/
 *.db
 *.db-journal
 
-# Downloaded speech and decision models (large; never commit)
+# Downloaded speech and decision models, and the local speech program.
+# These stay on the computer. A GitHub clone must not contain them.
 *.gguf
 *.gguf.partial
 *.Modelfile
 library-state.json
+data/bin/
 
 # Agent & Design context files
 .agent/

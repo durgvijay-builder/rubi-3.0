@@ -39,6 +39,18 @@ async function runCommand(command: string, args: string[]): Promise<number> {
   });
 }
 
+async function ollamaBinary(): Promise<string | null> {
+  if (process.env.RUBI_OLLAMA) return process.env.RUBI_OLLAMA;
+  if ((await runCommand('ollama', ['--version'])) === 0) return 'ollama';
+  const local = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe');
+  try {
+    await fs.access(local);
+    return local;
+  } catch {
+    return null;
+  }
+}
+
 export class ModelLibrary {
   private readonly jobs = new Map<string, DownloadJob>();
   private state: PersistedState = EMPTY_STATE;
@@ -70,6 +82,13 @@ export class ModelLibrary {
   async selectedId(job: LibraryJob): Promise<string | null> {
     await this.loadState();
     return this.state.active[job] ?? null;
+  }
+
+  async clearSelected(job: LibraryJob): Promise<void> {
+    await this.loadState();
+    if (!this.state.active[job]) return;
+    delete this.state.active[job];
+    await this.saveState();
   }
 
   async fileFor(model: LibraryModel): Promise<string | null> {
@@ -158,7 +177,7 @@ export class ModelLibrary {
   async prepareDecisionRuntime(model: LibraryModel, filePath: string): Promise<boolean> {
     const serving = await this.ensureOllamaServing();
     if (!serving) return false;
-    void this.registerWithOllama(model, filePath);
+    await this.registerWithOllama(model, filePath);
     return true;
   }
 
@@ -177,9 +196,9 @@ export class ModelLibrary {
 
   private async ensureOllamaServing(): Promise<boolean> {
     if (await this.ollamaReachable()) return true;
-    const installed = (await runCommand('ollama', ['--version'])) === 0;
-    if (!installed) return false;
-    const child = spawn('ollama', ['serve'], {
+    const binary = await ollamaBinary();
+    if (!binary) return false;
+    const child = spawn(binary, ['serve'], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true
@@ -202,13 +221,15 @@ export class ModelLibrary {
   }
 
   private async registerWithOllama(model: LibraryModel, filePath: string): Promise<void> {
+    const binary = await ollamaBinary();
+    if (!binary) return;
     const name = ollamaModelName(model.id);
-    if ((await runCommand('ollama', ['show', name])) === 0) return;
+    if ((await runCommand(binary, ['show', name])) === 0) return;
     const modelfile = path.join(this.dir, `${model.id}.Modelfile`);
     const fromPath = filePath.replace(/\\/g, '/');
     await fs.mkdir(this.dir, { recursive: true });
     await fs.writeFile(modelfile, `FROM "${fromPath}"\n`);
-    await runCommand('ollama', ['create', name, '-f', modelfile]);
+    await runCommand(binary, ['create', name, '-f', modelfile]);
   }
 
   private async runDownload(model: LibraryModel, controller: AbortController): Promise<void> {

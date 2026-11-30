@@ -4,6 +4,10 @@ R.U.B.I. 3.0 is a voice-first smart to-do web application built for Indian stude
 
 Tap the microphone and speak naturally in **English, Hindi, or Hinglish**. R.U.B.I. transcribes speech into text (**speech-to-text only** — there is no text-to-speech anywhere), cleans spoken fillers and self-corrections, extracts proposed task mutations (`add`, `reschedule`, `update`, `delete`, reminders, effort estimates, and dependencies), and opens a **Review screen** before anything is saved.
 
+## Getting started note
+
+Downloaded models, API keys, Ollama, and the local speech program stay on the computer that downloaded them. They are gitignored under `data/` and `.env`. This project is published on GitHub under **Mindset**, and that repository should stay private. A clone does not include those files, and it is not a public copy of anyone's laptop. After cloning, install Ollama and the speech program on the machine that will run the downloaded models.
+
 ## Defaults (no install beyond Docker or Node)
 
 | Job | Default | Needs |
@@ -11,7 +15,7 @@ Tap the microphone and speak naturally in **English, Hindi, or Hinglish**. R.U.B
 | Speech to text | Groq is selected on a fresh start, but it stays **Needs key** until you configure it. Use **Browser speech** with zero keys, or **Configure** a cloud key. | Browser speech needs internet and the browser speech service. Cloud needs that provider's API key. |
 | Task understanding | **Rules** | Nothing. Offline, no key, no Ollama. |
 
-Do not expect a downloaded Nemotron or Gemma file to become the live engine by itself. See [How speech and task understanding work](#how-speech-and-task-understanding-work).
+A downloaded model runs only after its program is installed on that same computer. No code changes are required. Follow [Use a local model](docs/LOCAL_MODELS.md), then see [How speech and task understanding work](#how-speech-and-task-understanding-work).
 
 ## Quickstart (Zero-Config Docker)
 
@@ -40,7 +44,7 @@ Two separate jobs. Speech writes the transcript. Task understanding proposes tas
 | Browser speech | Mic uses the browser Web Speech API (`en-IN`, `hi-IN`). | Internet. Some browsers (Brave shields, blocked speech service) show an unreachable error. Switch to a cloud model. |
 | Cloud (Groq, OpenAI, Deepgram, ElevenLabs, Mistral, Gnani Prisma) | Recorded audio is sent to that provider. | **Configure** with an API key, then **Use**. **Use** is hidden until the provider is connected. Only one speech engine is in use at a time. |
 | Local transcription server | Posts audio to an OpenAI-compatible URL (`LOCAL_STT_URL`, default `http://localhost:8000/v1/audio/transcriptions`). | You run that server yourself. R.U.B.I. does not start it. |
-| Download models | Saves a GGUF speech file (Parakeet, Nemotron, Whisper, and others) under the models directory. | The file is stored and can be marked selected. Live microphone transcription of those files is **not** running inside this web server. Use Browser speech, Cloud, or your own local transcription server for live speech. |
+| Download models | Saves a GGUF speech file (Parakeet, Nemotron, Whisper, and others) under the models directory. **Use** transcribes with the local speech program (`transcribe.dll` plus Python) and ffmpeg. | The program is installed on that computer, next to the model files (`data/bin`). It is not in a GitHub clone. The first transcription loads the file, so it takes longer. |
 
 ### Task understanding (decision making)
 
@@ -49,7 +53,7 @@ Two separate jobs. Speech writes the transcript. Task understanding proposes tas
 | Rules | Built-in Hinglish/English rules. Dates, times, reminders, and simple commands. Always the fallback. | None. This is the default. |
 | Cloud (Gemini, OpenAI, Groq, Anthropic, OpenRouter, OpenAI-compatible URL) | Hybrid: Rules run first, then the LLM. If the LLM fails, Rules keep the result. | **Configure** a key (or a custom base URL), then **Use**. |
 | Local model server | OpenAI-compatible chat URL (`LOCAL_LLM_URL`, default Ollama at `http://localhost:11434/v1/chat/completions`). | Ollama, LM Studio, or similar already running. |
-| Download models | Saves a decision GGUF (SpeakoFlow Mini, Gemma 3 1B, Gemma 4 E2B, and others). **Use** registers it with Ollama as `rubi-<id>` and selects it. | **Ollama installed and running** on the machine that serves the API. If Ollama is missing, the file stays on disk and Rules stays in use. On server start, a decision model already set to **In use** is warmed through Ollama again. |
+| Download models | Saves a decision GGUF (SpeakoFlow Mini, Gemma 3 1B, Gemma 4 E2B, and others). **Use** registers it with Ollama as `rubi-<id>` and selects it. | **Ollama installed and running** on the machine that serves the API. If Ollama is missing, the file stays on disk and Rules stays in use. On server start, a downloaded model already marked in use is selected again. |
 
 Another provider that speaks the OpenAI HTTP API can be used without a new card: **OpenAI-compatible URL** for task understanding, or **Local transcription server** for speech.
 
@@ -81,7 +85,7 @@ TypeScript monorepo managed with `pnpm` workspaces:
 
 ## Key Capabilities
 
-- **Speech-to-text only (no TTS)**: Cloud providers (Groq, OpenAI, Deepgram, ElevenLabs, Mistral, Gnani Prisma), **Browser speech (free, needs internet)** via the Web Speech API (`en-IN`, `hi-IN`), a local OpenAI-compatible transcription URL (`LOCAL_STT_URL`), and a one-click download catalog of speech GGUF files. Downloaded speech files are stored; live transcription uses Browser speech, Cloud, or your own transcription server.
+- **Speech-to-text only (no TTS)**: Cloud providers (Groq, OpenAI, Deepgram, ElevenLabs, Mistral, Gnani Prisma), **Browser speech (free, needs internet)** via the Web Speech API (`en-IN`, `hi-IN`), a local OpenAI-compatible transcription URL (`LOCAL_STT_URL`), and a one-click download catalog of speech GGUF files. A downloaded speech file is transcribed on this computer by the local speech program. That program is not part of a clone.
 - **Hybrid Task Understanding (Rules + LLM)**: Built-in offline **Rules** (default, no key) plus optional Cloud or local LLMs (Gemini, OpenAI, Groq, Anthropic, OpenRouter, any OpenAI-compatible URL, Ollama, LM Studio). Rules run first for dates, times, and reminder offsets. If an external model is unreachable, R.U.B.I. falls back to Rules. Downloaded decision models run only through Ollama.
 - **Model library**: **On this computer** lists Recommended and All models (languages, size, accuracy, speed). **Download** streams the file into `RUBI_MODELS_DIR`. **Use** on a cloud card appears only after that provider is configured, and only one engine per job is active. `GET /api/models/discover` lists models from a running Ollama or LM Studio server.
 - **Mandatory Review Gate**: Nothing from voice is ever saved without approval. Review cards are tagged `New`, `Moved`, or `Removed` with inline `Edit`, `Reject`, `Approve`, `Approve all`, batch totals (`Total tasks`, `Total time`), and dependency cycle blocking.

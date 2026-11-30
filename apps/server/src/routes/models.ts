@@ -4,6 +4,7 @@ import { findCatalogEntry, findLibraryModel, LIBRARY_PROVIDER_ID, MISSING_KEY_ME
 import { type ProviderStore } from '../db/providerStore.js';
 import { type TaskRepository } from '../db/repository.js';
 import { type ModelLibrary } from '../services/modelLibraryService.js';
+import { findSpeechRuntime } from '../services/librarySpeech.js';
 import { testProviderConnection, transcribeAudioWithProvider } from '../services/sttService.js';
 
 const ConnectSchema = z.object({
@@ -159,6 +160,10 @@ export function createModelsRouter(
       return;
     }
 
+    if (test.ok && modelLibrary && providerId !== LIBRARY_PROVIDER_ID[job]) {
+      await modelLibrary.clearSelected(job);
+    }
+
     await taskRepo.addActivity({
       type: 'model_connect',
       summary: `Connected ${entry.name} (${job === 'stt' ? 'Speech to text' : 'Task understanding'})`
@@ -195,6 +200,10 @@ export function createModelsRouter(
       isActive: true,
       isConnected: !entry.requiresKey ? true : Boolean(existing?.isConnected)
     });
+
+    if (modelLibrary && providerId !== LIBRARY_PROVIDER_ID[job]) {
+      await modelLibrary.clearSelected(job);
+    }
 
     const overview = await providerStore.getOverview();
     res.json({ ok: true, provider: saved, overview });
@@ -288,7 +297,7 @@ export function createModelsRouter(
           });
           return;
         }
-        notice = 'Ollama is loading this model. The first task may use Rules until that finishes.';
+        notice = 'Ollama is running this model for task understanding.';
       }
 
       await modelLibrary.select(id);
@@ -305,8 +314,10 @@ export function createModelsRouter(
       });
 
       if (entry.job === 'stt') {
-        notice =
-          'Saved and selected. Live transcription for this downloaded speech model is not available in R.U.B.I. yet. Browser speech and cloud models still transcribe.';
+        const runtime = await findSpeechRuntime();
+        notice = runtime
+          ? 'This downloaded speech model is ready. The first transcription loads it, so that one can take a little longer.'
+          : 'The model is saved on this computer, but the local speech program is not installed. A clone does not include it.';
       }
 
       const overview = await providerStore.getOverview();
