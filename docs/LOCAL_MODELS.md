@@ -29,6 +29,20 @@ winget install --id Ollama.Ollama -e --accept-source-agreements --accept-package
 
 Quit and reopen the terminal, then `ollama --version`. Start the app with `pnpm dev`. Open **Models → Task understanding → On this computer**, **Download**, then **Use**. R.U.B.I. registers the file with Ollama as `rubi-<id>`. If Ollama is not running, **Rules** stays in use.
 
+Hindi and Hinglish downloads:
+
+- Qwen2.5 by Alibaba Cloud (Apache-2.0)
+- Built with Llama
+- Gemma is provided under the Gemma Terms of Use
+
+If Ollama is already running, you can pull an equivalent yourself. R.U.B.I. does not pull these:
+
+```powershell
+ollama pull qwen2.5:7b
+ollama pull llama3.1:8b
+ollama pull gemma3:4b
+```
+
 ### Speech to text (downloaded speech models)
 
 ```powershell
@@ -60,6 +74,9 @@ brew install ollama
 # or: curl -fsSL https://ollama.com/install.sh | sh
 ollama serve
 ollama pull llama3.2
+ollama pull qwen2.5:7b
+ollama pull llama3.1:8b
+ollama pull gemma3:4b
 ```
 
 For speech, run a faster-whisper (or other OpenAI-compatible) server on port 8000 and set `LOCAL_STT_URL=http://localhost:8000/v1/audio/transcriptions` (see `.env.example`).
@@ -78,6 +95,8 @@ For speech, run a faster-whisper (or other OpenAI-compatible) server on port 800
   ]
 }
 ```
+
+Ollama requests also send `"format": "json"`. The understand call waits 12 seconds, then uses Rules.
 
 **STT**: multipart form with fields `file` and `model`, with a **12 s** timeout.
 

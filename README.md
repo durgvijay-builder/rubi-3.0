@@ -51,15 +51,15 @@ Two separate jobs. Speech writes the transcript. Task understanding proposes tas
 | Option | What it does | Requirement |
 | :--- | :--- | :--- |
 | Rules | Built-in Hinglish/English rules. Dates, times, reminders, and simple commands. Always the fallback. | None. This is the default. |
-| Cloud (Gemini, OpenAI, Groq, Anthropic, OpenRouter, OpenAI-compatible URL) | Hybrid: Rules run first, then the LLM. If the LLM fails, Rules keep the result. | **Configure** a key (or a custom base URL), then **Use**. |
+| Cloud (Gemini, OpenAI, Groq, Anthropic, OpenRouter, OpenAI-compatible URL) | The model proposes the cards. Rules check ids, titles, and times. If the model fails, Rules keep the result. Groq starts on `openai/gpt-oss-120b`. | **Configure** a key (or a custom base URL), then **Use**. |
 | Local model server | OpenAI-compatible chat URL (`LOCAL_LLM_URL`, default Ollama at `http://localhost:11434/v1/chat/completions`). | Ollama, LM Studio, or similar already running. |
-| Download models | Saves a decision GGUF (SpeakoFlow Mini, Gemma 3 1B, Gemma 4 E2B, and others). **Use** registers it with Ollama as `rubi-<id>` and selects it. | **Ollama installed and running** on the machine that serves the API. If Ollama is missing, the file stays on disk and Rules stays in use. On server start, a downloaded model already marked in use is selected again. |
+| Download models | Saves a decision GGUF (Qwen 2.5 7B Instruct, Llama 3.1 8B Instruct, Gemma 3 4B, SpeakoFlow Mini, and others). **Use** registers it with Ollama as `rubi-<id>` and selects it. | **Ollama installed and running** on the machine that serves the API. If Ollama is missing, the file stays on disk and Rules stays in use. On server start, a downloaded model already marked in use is selected again. |
 
 Another provider that speaks the OpenAI HTTP API can be used without a new card: **OpenAI-compatible URL** for task understanding, or **Local transcription server** for speech.
 
 ### What a recording becomes
 
-Rules always run first. If a cloud or downloaded decision model is in use, its cards are merged with Rules. A paragraph-length title is discarded and Rules keep the structure. If that model is unreachable, Rules keep the result.
+Rules always run. When a decision model is in use and returns valid cards, those cards are the proposal. Rules check that each card parses, that a target task exists, and that titles and times are usable. A card that fails is replaced by the Rules card for that clause. If a local model is not running or does not answer within 12 seconds, Rules are used and Review says the Hindi model is not running.
 
 For each spoken request the review card can hold:
 
